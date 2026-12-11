@@ -54,6 +54,9 @@ export interface Env {
   WA_AGENT_SECRET?: string;
   WA_SESSION_KEY?: string;
   WA_DAILY_MAX?: string;
+  /** WhatsApp container (Durable Object namespace) and public Worker origin the agent calls back. */
+  WA_AGENT?: DurableObjectNamespace;
+  WA_AGENT_API?: string;
 }
 
 import type { D1Like, R2Like } from './gallery-d1';
@@ -64,8 +67,10 @@ import { handleSuperAssistantRequest } from './superassistant';
 import { handleWaAgentRequest } from './wa-agent';
 import { handleWaAdminRequest } from './wa-admin';
 import { purgeInbox } from './wa-store';
+import { keepWaAgentAlive } from './wa-container';
 export { HubChat } from './hub-chat';
 export { Sandbox } from '@cloudflare/sandbox';
+export { WaAgent } from './wa-container-class';
 
 const MAX_PROOF_FILE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_PROOF_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
@@ -149,28 +154,35 @@ async function ensureRollingOpenDays(env: Env): Promise<void> {
 }
 
 export default {
-  async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
-    await ensureRollingOpenDays(env);
-    // Volunteer reminders for the next Casablanca day. The cron fires at 23:05 UTC and Morocco is UTC+0 during
-    // Ramadan, UTC+1 otherwise, so +3 h always lands on the upcoming Casablanca day.
-    try {
-      if (env.DB) {
-        const tomorrow = getDateStringInTimeZone(new Date(Date.now() + 3 * 3600_000), DEFAULT_RAMADAN_TIMEZONE);
-        const n = await hubNotify.remindVolunteers(env.DB, hubNotify.mailerFromEnv(env), tomorrow, Date.now());
-        console.log(`[cron] hub reminders for ${tomorrow}: ${n}`);
+  async scheduled(event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
+    if (event.cron === '5 23 * * *') {
+      await ensureRollingOpenDays(env);
+      // Volunteer reminders for the next Casablanca day. The cron fires at 23:05 UTC and Morocco is UTC+0 during
+      // Ramadan, UTC+1 otherwise, so +3 h always lands on the upcoming Casablanca day.
+      try {
+        if (env.DB) {
+          const tomorrow = getDateStringInTimeZone(new Date(Date.now() + 3 * 3600_000), DEFAULT_RAMADAN_TIMEZONE);
+          const n = await hubNotify.remindVolunteers(env.DB, hubNotify.mailerFromEnv(env), tomorrow, Date.now());
+          console.log(`[cron] hub reminders for ${tomorrow}: ${n}`);
+        }
+      } catch (e) {
+        console.error('[cron] hub reminders failed', e);
       }
-    } catch (e) {
-      console.error('[cron] hub reminders failed', e);
+      try {
+        if (env.DB) await aiD1.purge(env.DB, Date.now());
+      } catch (e) {
+        console.error('[cron] ai purge failed', e);
+      }
+      try {
+        if (env.DB) await purgeInbox(env.DB, Date.now());
+      } catch (e) {
+        console.error('[cron] wa inbox purge failed', e);
+      }
     }
     try {
-      if (env.DB) await aiD1.purge(env.DB, Date.now());
+      await keepWaAgentAlive(env);
     } catch (e) {
-      console.error('[cron] ai purge failed', e);
-    }
-    try {
-      if (env.DB) await purgeInbox(env.DB, Date.now());
-    } catch (e) {
-      console.error('[cron] wa inbox purge failed', e);
+      console.error('[cron] wa keep-alive failed', e);
     }
   },
 

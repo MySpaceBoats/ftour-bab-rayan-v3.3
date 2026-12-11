@@ -16,10 +16,16 @@ AI_MODELS = "openrouter/free"
 enabled = false
 invocation_logs = true
 
-# Cron trigger: ensure 3 Ramadan days are always open for registration
-# Runs every day at 00:05 Casablanca time (UTC+1 during Ramadan = 23:05 UTC)
+# Cron triggers
+# "5 23 * * *": ensure 3 Ramadan days are always open for registration + hub reminders
+#   (every day at 00:05 Casablanca time, UTC+1 during Ramadan = 23:05 UTC)
+# "*/5 * * * *": keep the WhatsApp container awake (worker/wa-container.ts)
 [triggers]
-crons = ["5 23 * * *"]
+crons = ["5 23 * * *", "*/5 * * * *"]
+
+[vars]
+# Origine publique du Worker de production, appelée par l'agent WhatsApp (conteneur)
+WA_AGENT_API = "https://ftour-bab-rayan-v2.reda-sebbani-43b.workers.dev"
 
 # Gallery: D1 (rows) + R2 (images)
 [[d1_databases]]
@@ -55,6 +61,21 @@ class_name = "Sandbox"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Sandbox"]
+
+# Agent WhatsApp (Jarvis) : Cloudflare Container construit depuis wa-agent/Dockerfile (production seulement)
+[[containers]]
+class_name = "WaAgent"
+image = "./wa-agent/Dockerfile"
+max_instances = 1
+instance_type = "basic"
+
+[[durable_objects.bindings]]
+name = "WA_AGENT"
+class_name = "WaAgent"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["WaAgent"]
 
 # ---- Staging: gallery on D1 + R2 ----
 [env.staging]
