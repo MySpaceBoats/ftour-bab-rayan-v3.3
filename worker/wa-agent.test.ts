@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { D1Like } from "./gallery-d1";
+import { fakeWaDb } from "./wa-test-utils";
+import * as s from "./wa-store";
+import { handleInbound, handleWaAgentRequest, type WaEnv } from "./wa-agent";
+
+const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
+const G = "120363@g.us";
+const OK = "212612345678@s.whatsapp.net";
+let d: D1Like;
+const queued = async () => (await d.prepare("SELECT text FROM wa_outbox ORDER BY id").all<{ text: string }>()).results.map(r => r.text);
+const msg = (over: Partial<{ id: string; group: string; from: string; text: string }> = {}) =>
+    ({ id: "m1", group: G, from: OK, text: "#mrjarvis salut", ...over });
+
+beforeEach(async () => {
+    d = fakeWaDb();
+    await s.setGroup(d, G, "Equipe");
+    await s.addMember(d, { phone: "212612345678", name: "Reda", level: "admin" });
+});
+
+describe("handleInbound", () => {
+    it("replies to an authorised member, once per id", async () => {
+        expect(await handleInbound(d, msg(), NOW)).toBe("replied");
+        expect(await queued()).toEqual(["Présent."]);
+        expect(await handleInbound(d, msg(), NOW)).toBe("duplicate");
+        expect(await queued()).toEqual(["Présent."]);
+    });
+
+    it("ignores other groups and untagged messages", async () => {
+        expect(await handleInbound(d, msg({ id: "m2", group: "other@g.us" }), NOW)).toBe("ignored");
+        expect(await handleInbound(d, msg({ id: "m3", text: "bonjour" }), NOW)).toBe("ignored");
+        const r = await d.prepare("SELECT COUNT(*) AS n FROM wa_inbox").first<{ n: number }>();
+        expect(r?.n).toBe(0);
+    });
+
+    it("refuses unknown senders and lid jids, throttled", async () => {
+        expect(await handleInbound(d, msg({ id: "m4", from: "212699999999@s.whatsapp.net" }), NOW)).toBe("refused");
+        expect(await handleInbound(d, msg({ id: "m5", from: "99999@lid" }), NOW + 1000)).toBe("refused");
+        expect(await queued()).toEqual(["Désolé, ce numéro n'est pas autorisé à me donner des ordres."]);
+    });
+});
+
+describe("handleWaAgentRequest", () => {
+    const KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+    const env = (): WaEnv => ({ DB: d, WA_AGENT_SECRET: "sek", WA_SESSION_KEY: KEY });
+    const req = (path: string, method = "POST", body?: unknown, secret = "sek") =>
+        new Request("https://x.test/api/wa-agent" + path, {
+            method,
+            headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" },
+            body: body === undefined ? undefined : JSON.stringify(body),
+        });
+
+    it("returns null for foreign paths", async () => {
+        expect(await handleWaAgentRequest(new Request("https://x.test/api/other"), env(), {})).toBeNull();
+    });
+
+    it("503 without secret, 401 with a wrong one", async () => {
+        expect((await handleWaAgentRequest(req("/claim"), { DB: d }, {}))!.status).toBe(503);
+        expect((await handleWaAgentRequest(req("/claim", "POST", {}, "nope"), env(), {}))!.status).toBe(401);
+    });
+
+    it("POST /inbox replies", async () => {
+        const r = (await handleWaAgentRequest(req("/inbox", "POST", { id: "z1", group: G, from: OK, text: "#mrjarvis hi" }), env(), {}))!;
+        expect(r.status).toBe(200);
+        expect(await r.json()).toEqual({ result: "replied" });
+    });
+
+    it("POST /claim returns typing time", async () => {
+        await s.enqueue(d, G, "Présent.", Date.now());
+        const r = (await handleWaAgentRequest(req("/claim"), env(), {}))!;
+        const j = (await r.json()) as { messages: { text: string; typingMs: number }[] };
+        expect(j.messages).toHaveLength(1);
+        expect(j.messages[0].typingMs).toBeGreaterThan(0);
+    });
+
+    it("session is sealed at rest", async () => {
+        expect((await handleWaAgentRequest(req("/session", "PUT", { session: "creds" }), env(), {}))!.status).toBe(200);
+        const r = (await handleWaAgentRequest(req("/session", "GET"), env(), {}))!;
+        expect(await r.json()).toEqual({ session: "creds" });
+        const stored = await s.getSession(d);
+        expect(stored).not.toBeNull();
+        expect(stored).not.toBe("creds");
+        expect((await handleWaAgentRequest(req("/session", "GET"), { ...env(), WA_SESSION_KEY: undefined }, {}))!.status).toBe(503);
+    });
+
+    it("POST /sent forbidden pauses the line", async () => {
+        const id = await s.enqueue(d, G, "x", Date.now());
+        const r = (await handleWaAgentRequest(req("/sent", "POST", { id, ok: false, error: "403", forbidden: true }), env(), {}))!;
+        expect(r.status).toBe(200);
+        expect((await s.getState(d)).paused_until).toBeGreaterThan(Date.now());
+    });
+});
