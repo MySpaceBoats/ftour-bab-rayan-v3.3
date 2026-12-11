@@ -50,6 +50,10 @@ export interface Env {
   /** Public origin of this Worker for /media URLs (default: its workers.dev URL, see media-r2.ts). */
   MEDIA_BASE_URL?: string;
   GALLERY_MEDIA?: R2Like;
+  /** WhatsApp (Jarvis): bearer secret of the agent, AES key (base64) for the sealed session, daily send cap. */
+  WA_AGENT_SECRET?: string;
+  WA_SESSION_KEY?: string;
+  WA_DAILY_MAX?: string;
 }
 
 import type { D1Like, R2Like } from './gallery-d1';
@@ -57,6 +61,9 @@ import { editionFilter } from './editions-d1';
 import { handleMediaRequest } from './media-r2';
 import { handleHubRequest } from './hub';
 import { handleSuperAssistantRequest } from './superassistant';
+import { handleWaAgentRequest } from './wa-agent';
+import { handleWaAdminRequest } from './wa-admin';
+import { purgeInbox } from './wa-store';
 export { HubChat } from './hub-chat';
 export { Sandbox } from '@cloudflare/sandbox';
 
@@ -160,6 +167,11 @@ export default {
     } catch (e) {
       console.error('[cron] ai purge failed', e);
     }
+    try {
+      if (env.DB) await purgeInbox(env.DB, Date.now());
+    } catch (e) {
+      console.error('[cron] wa inbox purge failed', e);
+    }
   },
 
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -201,6 +213,10 @@ export default {
 
     const superAssistant = await handleSuperAssistantRequest(request, env, baseCorsHeaders);
     if (superAssistant) return superAssistant;
+    const waAgent = await handleWaAgentRequest(request, env, baseCorsHeaders);
+    if (waAgent) return waAgent;
+    const waAdmin = await handleWaAdminRequest(request, env, baseCorsHeaders);
+    if (waAdmin) return waAdmin;
 
     if (url.pathname === '/api/reservations/proof/init' && request.method === 'POST') {
       const supabase = createSupabaseAdmin(env);

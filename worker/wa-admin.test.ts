@@ -1,0 +1,97 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { D1Like } from "./gallery-d1";
+import { fakeWaDb } from "./wa-test-utils";
+import * as s from "./wa-store";
+import { handleWaAdminRequest } from "./wa-admin";
+
+const G = "120363@g.us";
+let d: D1Like;
+type Auth = { role: string; isDemo?: boolean } | null;
+const call = (method: string, body?: unknown, user: Auth = { role: "admin" }, path = "/api/wa-admin", raw?: string) =>
+    handleWaAdminRequest(
+        new Request("https://x.test" + path, { method, body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) }),
+        { DB: d } as any,
+        {},
+        async () => user,
+    );
+const post = (body: unknown, user?: Auth) => call("POST", body, user);
+const queued = async () => (await d.prepare("SELECT text FROM wa_outbox ORDER BY id").all<{ text: string }>()).results.map(r => r.text);
+
+beforeEach(() => { d = fakeWaDb(); });
+
+describe("handleWaAdminRequest", () => {
+    it("returns null for foreign paths", async () => {
+        expect(await call("GET", undefined, { role: "admin" }, "/api/other")).toBeNull();
+    });
+
+    it("403 for user, demo and anonymous", async () => {
+        expect((await call("GET", undefined, { role: "user" }))!.status).toBe(403);
+        expect((await call("GET", undefined, { role: "admin", isDemo: true }))!.status).toBe(403);
+        expect((await call("GET", undefined, null))!.status).toBe(403);
+        expect((await call("GET", undefined, { role: "super_admin" }))!.status).toBe(200);
+    });
+
+    it("adds a member then lists it", async () => {
+        const r = await post({ action: "member:add", phone: "+212 6 12 34 56 78", name: " Reda ", level: "admin" });
+        expect(r!.status).toBe(200);
+        const body: any = await (await call("GET"))!.json();
+        expect(body.members).toEqual([{ phone: "212612345678", name: "Reda", level: "admin" }]);
+        expect(body.sentToday).toBe(0);
+        expect(Object.keys(body.state).sort()).toEqual(["groups", "pausedUntil", "phone", "qr", "status"]);
+        expect(JSON.stringify(body)).not.toContain("session");
+    });
+
+    it("removes a member", async () => {
+        await post({ action: "member:add", phone: "212612345678", name: "Reda", level: "member" });
+        expect((await post({ action: "member:remove", phone: "212612345678" }))!.status).toBe(200);
+        expect(await s.listMembers(d)).toEqual([]);
+    });
+
+    it("rejects invalid member input", async () => {
+        expect((await post({ action: "member:add", phone: "abc", name: "x", level: "member" }))!.status).toBe(400);
+        expect((await post({ action: "member:add", phone: "212612345678", name: "  ", level: "member" }))!.status).toBe(400);
+        expect((await post({ action: "member:add", phone: "212612345678", name: "x".repeat(81), level: "member" }))!.status).toBe(400);
+        expect((await post({ action: "member:add", phone: "212612345678", name: "x", level: "root" }))!.status).toBe(400);
+        expect((await post({ action: "member:remove", phone: 5 }))!.status).toBe(400);
+    });
+
+    it("group must be announced in state.groups", async () => {
+        expect((await post({ action: "group", jid: G, name: "Equipe" }))!.status).toBe(400);
+        await s.saveState(d, { status: "ready", groups: [{ jid: G, name: "Equipe" }] });
+        expect((await post({ action: "group", jid: G, name: "Equipe" }))!.status).toBe(200);
+        expect(await s.getGroup(d)).toEqual({ jid: G, name: "Equipe" });
+        const body: any = await (await call("GET"))!.json();
+        expect(body.group).toEqual({ jid: G, name: "Equipe" });
+    });
+
+    it("pause validates hours", async () => {
+        expect((await post({ action: "pause", hours: 100 }))!.status).toBe(400);
+        expect((await post({ action: "pause", hours: -1 }))!.status).toBe(400);
+        expect((await post({ action: "pause", hours: 1.5 }))!.status).toBe(400);
+        expect((await post({ action: "pause", hours: "2" }))!.status).toBe(400);
+        expect((await post({ action: "pause", hours: 2 }))!.status).toBe(200);
+        expect((await s.getState(d)).paused_until).toBeGreaterThan(Date.now());
+        expect((await post({ action: "pause", hours: 0 }))!.status).toBe(200);
+        expect((await s.getState(d)).paused_until).toBeLessThanOrEqual(Date.now());
+    });
+
+    it("test action needs a group, then queues the message", async () => {
+        expect((await post({ action: "test" }))!.status).toBe(400);
+        await s.setGroup(d, G, "Equipe");
+        expect((await post({ action: "test" }))!.status).toBe(200);
+        expect(await queued()).toEqual(["Jarvis est connecté."]);
+    });
+
+    it("400 on malformed body, non-object, unknown action; 405 on other methods", async () => {
+        expect((await call("POST", undefined, { role: "admin" }, "/api/wa-admin", "{nope"))!.status).toBe(400);
+        expect((await post([1]))!.status).toBe(400);
+        expect((await post("x"))!.status).toBe(400);
+        expect((await post({ action: "boom" }))!.status).toBe(400);
+        expect((await call("DELETE"))!.status).toBe(405);
+    });
+
+    it("503 without D1", async () => {
+        const r = await handleWaAdminRequest(new Request("https://x.test/api/wa-admin"), {} as any, {}, async () => ({ role: "admin" }));
+        expect(r!.status).toBe(503);
+    });
+});

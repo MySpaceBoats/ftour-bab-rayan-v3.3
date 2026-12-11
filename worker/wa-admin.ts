@@ -1,0 +1,82 @@
+// Admin du module WhatsApp : GET /api/wa-admin (état, groupe, membres), POST {action} (group, member:add, member:remove, pause, test).
+// Réservé aux admin / super_admin non démo. Aucune réponse ne contient la session ni un secret.
+import type { Env } from "./index";
+import { createWorkerContext } from "./context";
+import { normalizePhone } from "./wa-core";
+import * as store from "./wa-store";
+
+type Auth = (r: Request, e: Env) => Promise<{ role: string; isDemo?: boolean } | null>;
+
+const defaultAuth: Auth = async (r, e) => (await createWorkerContext(r, e)).user as { role: string; isDemo?: boolean } | null;
+const isStr = (v: unknown): v is string => typeof v === "string";
+
+export async function handleWaAdminRequest(request: Request, env: Env, cors: Record<string, string>, auth: Auth = defaultAuth): Promise<Response | null> {
+    if (new URL(request.url).pathname !== "/api/wa-admin") return null;
+    const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
+
+    const user = await auth(request, env);
+    if (!user || user.isDemo || (user.role !== "admin" && user.role !== "super_admin")) return json({ error: "Réservé aux administrateurs" }, 403);
+    if (!env.DB) return json({ error: "D1 non configuré" }, 503);
+    const db = env.DB;
+    const now = Date.now();
+
+    if (request.method === "GET") {
+        const st = await store.getState(db);
+        return json({
+            state: { status: st.status, qr: st.qr, phone: st.phone, groups: st.groups, pausedUntil: st.paused_until },
+            group: await store.getGroup(db),
+            members: await store.listMembers(db),
+            sentToday: await store.sentLast24h(db, now),
+        });
+    }
+    if (request.method !== "POST") return json({ error: "method not allowed" }, 405);
+
+    let b: Record<string, unknown>;
+    try {
+        const parsed = await request.json();
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return json({ error: "Requête invalide" }, 400);
+        b = parsed as Record<string, unknown>;
+    } catch { return json({ error: "JSON invalide" }, 400); }
+
+    const name = isStr(b.name) ? b.name.trim() : "";
+    try {
+        switch (b.action) {
+            case "group": {
+                if (!isStr(b.jid) || !b.jid || !name || name.length > 80) return json({ error: "Groupe invalide" }, 400);
+                const st = await store.getState(db);
+                if (!st.groups.some(g => g.jid === b.jid)) return json({ error: "Groupe inconnu" }, 400);
+                await store.setGroup(db, b.jid, name);
+                return json({ ok: true });
+            }
+            case "member:add": {
+                const phone = isStr(b.phone) ? normalizePhone(b.phone) : "";
+                if (!phone) return json({ error: "Numéro invalide" }, 400);
+                if (!name || name.length > 80) return json({ error: "Nom invalide" }, 400);
+                if (b.level !== "member" && b.level !== "admin") return json({ error: "Niveau invalide" }, 400);
+                await store.addMember(db, { phone, name, level: b.level });
+                return json({ ok: true });
+            }
+            case "member:remove": {
+                const phone = isStr(b.phone) ? normalizePhone(b.phone) : "";
+                if (!phone) return json({ error: "Numéro invalide" }, 400);
+                await store.removeMember(db, phone);
+                return json({ ok: true });
+            }
+            case "pause": {
+                if (typeof b.hours !== "number" || !Number.isInteger(b.hours) || b.hours < 0 || b.hours > 72) return json({ error: "Durée invalide (0 à 72 h)" }, 400);
+                await store.pauseFor(db, b.hours, now);
+                return json({ ok: true });
+            }
+            case "test": {
+                const group = await store.getGroup(db);
+                if (!group) return json({ error: "Aucun groupe activé" }, 400);
+                await store.enqueue(db, group.jid, "Jarvis est connecté.", now);
+                return json({ ok: true });
+            }
+            default:
+                return json({ error: "Action inconnue" }, 400);
+        }
+    } catch {
+        return json({ error: "Erreur serveur" }, 500);
+    }
+}
