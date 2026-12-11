@@ -51,7 +51,7 @@ async function call(method: "GET" | "POST", body?: unknown) {
         body: body === undefined ? undefined : JSON.stringify(body),
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(data?.error ?? `Erreur ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error(data?.error ?? `Erreur ${res.status}`), { status: res.status });
     return data;
 }
 
@@ -61,37 +61,63 @@ export default function AdminWhatsapp() {
     const [phone, setPhone] = useState("");
     const [level, setLevel] = useState<Level>("member");
     const [confirmReset, setConfirmReset] = useState(false);
-    const inFlight = useRef(false);
+    const [busy, setBusy] = useState(false);
+    const [connectionLost, setConnectionLost] = useState(false);
+    const [lostDetail, setLostDetail] = useState("");
+    const busyRef = useRef(false);
+    const mounted = useRef(true);
+    const inFlight = useRef<Promise<void> | null>(null);
 
-    const refresh = useCallback(async () => {
-        if (inFlight.current) return;
-        inFlight.current = true;
-        try { setData(await call("GET")); } catch (e) { toast.error(e instanceof Error ? e.message : "Erreur"); } finally { inFlight.current = false; }
+    // Le sondage ne notifie jamais par toast : il met seulement à jour la bannière de connexion.
+    const load = useCallback(() => {
+        const p: Promise<void> = (async () => {
+            try {
+                const d = await call("GET");
+                if (!mounted.current) return;
+                setData(d);
+                setConnectionLost(false);
+            } catch (e) {
+                if (!mounted.current) return;
+                const status = (e as { status?: number }).status;
+                setConnectionLost(true);
+                setLostDetail((status === 403 || status === 503) && e instanceof Error ? e.message : "");
+            }
+        })().finally(() => { if (inFlight.current === p) inFlight.current = null; });
+        inFlight.current = p;
+        return p;
     }, []);
 
     useEffect(() => {
-        void refresh();
-        const t = setInterval(() => void refresh(), 3000);
-        return () => clearInterval(t);
-    }, [refresh]);
+        mounted.current = true;
+        void load();
+        const t = setInterval(() => { if (!inFlight.current) void load(); }, 3000);
+        return () => { mounted.current = false; clearInterval(t); };
+    }, [load]);
 
     async function act(body: Record<string, unknown>, ok?: string): Promise<boolean> {
+        if (busyRef.current) return false;
+        busyRef.current = true;
+        setBusy(true);
         try {
             await call("POST", body);
-            if (ok) toast.success(ok);
-            await refresh();
+            if (mounted.current && ok) toast.success(ok);
+            // Toujours relire l'état après l'action : attendre un sondage en cours (potentiellement antérieur au POST), puis relire.
+            if (inFlight.current) await inFlight.current;
+            await load();
             return true;
         } catch (e) {
-            toast.error(e instanceof Error ? e.message : "Erreur");
+            if (mounted.current) toast.error(e instanceof Error ? e.message : "Erreur");
             return false;
+        } finally {
+            busyRef.current = false;
+            if (mounted.current) setBusy(false);
         }
     }
 
     async function addMember(e: React.FormEvent) {
         e.preventDefault();
         if (await act({ action: "member:add", phone: phone.trim(), name: name.trim(), level }, "Membre ajouté")) {
-            setName("");
-            setPhone("");
+            if (mounted.current) { setName(""); setPhone(""); }
         }
     }
 
@@ -109,6 +135,9 @@ export default function AdminWhatsapp() {
                 <Card>
                     <CardHeader><CardTitle>Statut</CardTitle></CardHeader>
                     <CardContent className="space-y-3">
+                        {connectionLost && (
+                            <p role="alert" className="text-sm text-destructive">Connexion au serveur perdue, nouvelle tentative…{lostDetail ? ` (${lostDetail})` : ""}</p>
+                        )}
                         {!st ? <p className="text-muted-foreground">Chargement…</p> : (
                             <>
                                 <div className="flex flex-wrap items-center gap-2">
@@ -120,13 +149,13 @@ export default function AdminWhatsapp() {
                                     <img src={st.qr} alt="QR code WhatsApp à scanner avec le téléphone du numéro dédié" className="w-56 h-56 border rounded" />
                                 )}
                                 {st.status === "logged_out" && (
-                                    <Button variant="destructive" onClick={() => setConfirmReset(true)}>Réassocier le numéro (nouveau QR)</Button>
+                                    <Button variant="destructive" disabled={busy} onClick={() => setConfirmReset(true)}>Réassocier le numéro (nouveau QR)</Button>
                                 )}
                                 <div className="flex flex-wrap gap-2">
                                     {paused
-                                        ? <Button variant="outline" onClick={() => act({ action: "pause", hours: 0 }, "Envois repris")}>Reprendre</Button>
-                                        : <Button variant="outline" onClick={() => act({ action: "pause", hours: 6 }, "Envois en pause pour 6 h")}>Pause 6 h</Button>}
-                                    <Button variant="outline" onClick={() => act({ action: "test" }, "Test mis en file d'envoi")}>Envoyer un test</Button>
+                                        ? <Button variant="outline" disabled={busy} onClick={() => act({ action: "pause", hours: 0 }, "Envois repris")}>Reprendre</Button>
+                                        : <Button variant="outline" disabled={busy} onClick={() => act({ action: "pause", hours: 6 }, "Envois en pause pour 6 h")}>Pause 6 h</Button>}
+                                    <Button variant="outline" disabled={busy} onClick={() => act({ action: "test" }, "Test mis en file d'envoi")}>Envoyer un test</Button>
                                 </div>
                             </>
                         )}
@@ -139,6 +168,7 @@ export default function AdminWhatsapp() {
                         <p className="text-sm">Groupe activé : <strong>{data?.group?.name ?? "aucun"}</strong></p>
                         <select
                             className="w-full border rounded-md h-9 px-2 bg-background"
+                            disabled={busy}
                             value={data?.group?.jid ?? ""}
                             onChange={e => {
                                 const g = st?.groups.find(x => x.jid === e.target.value);
@@ -163,7 +193,7 @@ export default function AdminWhatsapp() {
                                         <td className="py-1">{m.name}</td>
                                         <td>+{m.phone.replace(/^\+/, "")}</td>
                                         <td><Badge variant={m.level === "admin" ? "default" : "secondary"}>{m.level === "admin" ? "Admin" : "Membre"}</Badge></td>
-                                        <td className="text-right"><Button size="sm" variant="ghost" onClick={() => act({ action: "member:remove", phone: m.phone }, "Membre retiré")}>Retirer</Button></td>
+                                        <td className="text-right"><Button size="sm" variant="ghost" disabled={busy} onClick={() => act({ action: "member:remove", phone: m.phone }, "Membre retiré")}>Retirer</Button></td>
                                     </tr>
                                 ))}
                                 {data && data.members.length === 0 && <tr><td colSpan={4} className="py-2 text-muted-foreground">Aucun membre autorisé.</td></tr>}
@@ -176,7 +206,7 @@ export default function AdminWhatsapp() {
                                 <option value="member">Membre</option>
                                 <option value="admin">Admin</option>
                             </select>
-                            <Button type="submit">Ajouter</Button>
+                            <Button type="submit" disabled={busy}>Ajouter</Button>
                         </form>
                     </CardContent>
                 </Card>
@@ -189,7 +219,7 @@ export default function AdminWhatsapp() {
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                             <AlertDialogCancel>Annuler</AlertDialogCancel>
-                            <AlertDialogAction onClick={() => void act({ action: "reset" }, "Session effacée, nouveau QR dans quelques minutes")}>Réassocier</AlertDialogAction>
+                            <AlertDialogAction disabled={busy} onClick={() => void act({ action: "reset" }, "Session effacée, nouveau QR dans quelques minutes")}>Réassocier</AlertDialogAction>
                         </AlertDialogFooter>
                     </AlertDialogContent>
                 </AlertDialog>
