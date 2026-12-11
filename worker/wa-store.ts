@@ -32,6 +32,11 @@ export async function putSession(db: D1Like, sealed: string): Promise<void> {
     await db.prepare("UPDATE wa_state SET session=? WHERE id=1").bind(sealed).run();
 }
 
+/** Re-pairing after a WhatsApp logout: forget the session and numbers, keep line_start and paused_until. */
+export async function resetLine(db: D1Like): Promise<void> {
+    await db.prepare("UPDATE wa_state SET status='idle', qr=NULL, phone=NULL, session=NULL WHERE id=1").run();
+}
+
 export async function getGroup(db: D1Like): Promise<WaGroup | null> {
     return await db.prepare("SELECT jid, name FROM wa_group WHERE id=1").first<WaGroup>();
 }

@@ -112,3 +112,19 @@ describe("wa-store", () => {
         expect(row).toMatchObject({ status: "sent", sent_at: NOW });
     });
 });
+
+describe("resetLine", () => {
+    it("clears session and status, keeps pause and line_start", async () => {
+        await s.putSession(d, "sealed");
+        await s.saveState(d, { status: "logged_out", phone: "212600000000" });
+        await s.pauseFor(d, 2, NOW);
+        const before = await s.getState(d);
+        await s.resetLine(d);
+        const after = await s.getState(d);
+        expect(after.status).toBe("idle");
+        expect(after.phone).toBeNull();
+        expect(await s.getSession(d)).toBeNull();
+        expect(after.paused_until).toBe(before.paused_until);
+        expect(after.line_start).toBe(before.line_start);
+    });
+});

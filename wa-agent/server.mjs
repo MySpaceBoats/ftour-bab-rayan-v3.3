@@ -3,6 +3,7 @@
 // Parle au Worker via /api/wa-agent/* (Bearer SECRET). La session (fichiers d'auth) est restaurée depuis le Worker au démarrage
 // et renvoyée (PUT /session) quand elle change : le disque du conteneur est éphémère.
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, jidNormalizedUser, useMultiFileAuthState } from '@whiskeysockets/baileys';
@@ -15,7 +16,7 @@ const logger = pino({ level: 'warn' });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
-let sock = null, dirty = false, pushTimer = null;
+let sock = null, pushTimer = null, lastHash = '';
 let state = { status: 'starting', qr: null, phone: null, groups: undefined };
 let loggedOut = false;
 
@@ -44,14 +45,16 @@ async function restoreAuth() {
   const files = session ? JSON.parse(session) : {};
   for (const [name, content] of Object.entries(files)) if (/^[\w.@:-]+$/.test(name)) writeFileSync(join(AUTH, name), content);
 }
+// Pousse la session si le contenu des fichiers a changé (les clés Signal changent sans événement creds.update).
 async function pushAuth() {
-  if (!dirty || loggedOut) return;
-  dirty = false;
-  const files = Object.fromEntries(readdirSync(AUTH).map((n) => [n, readFileSync(join(AUTH, n), 'utf8')]));
-  try { await call('/session', 'PUT', { session: JSON.stringify(files) }); } catch (e) { dirty = true; console.error('sauvegarde session :', e.message); }
+  if (loggedOut) return;
+  const files = Object.fromEntries(readdirSync(AUTH).sort().map((n) => [n, readFileSync(join(AUTH, n), 'utf8')]));
+  const session = JSON.stringify(files), hash = createHash('sha256').update(session).digest('hex');
+  if (hash === lastHash) return;
+  try { await call('/session', 'PUT', { session }); lastHash = hash; } catch (e) { console.error('sauvegarde session :', e.message); }
 }
-const schedulePush = () => { dirty = true; clearTimeout(pushTimer); pushTimer = setTimeout(pushAuth, 5_000); };
-setInterval(pushAuth, 30_000); // les clés Signal changent sans événement creds.update
+const schedulePush = () => { clearTimeout(pushTimer); pushTimer = setTimeout(pushAuth, 5_000); };
+setInterval(pushAuth, 30_000);
 
 // ---- Connexion ----
 async function connect() {
@@ -62,7 +65,7 @@ async function connect() {
   sock.ev.on('connection.update', async (u) => {
     if (u.qr) await pushState({ status: 'qr', qr: await QRCode.toDataURL(u.qr, { margin: 1, width: 280 }), phone: null });
     if (u.connection === 'open') {
-      const groups = Object.values(await sock.groupFetchAllParticipating().catch(() => ({}))).map((g) => ({ id: g.id, name: g.subject ?? '' }));
+      const groups = Object.values(await sock.groupFetchAllParticipating().catch(() => ({}))).map((g) => ({ jid: g.id, name: g.subject || g.name || '' }));
       await pushState({ status: 'connected', qr: null, phone: jidNormalizedUser(sock.user.id).split('@')[0].split(':')[0], groups });
       schedulePush();
       log('connecté');
@@ -71,11 +74,9 @@ async function connect() {
       const code = u.lastDisconnect?.error?.output?.statusCode;
       if (code === DisconnectReason.loggedOut) {
         loggedOut = true;
-        rmSync(AUTH, { recursive: true, force: true });
-        await call('/session', 'PUT', { session: '{}' }).catch(() => {});
         await pushState({ status: 'logged_out', qr: null, phone: null });
-        log('déconnecté depuis le téléphone, pas de reconnexion');
-        return;
+        log('déconnecté depuis le téléphone : arrêt (re-jumelage via reset admin)');
+        process.exit(0);
       }
       await pushState({ status: 'reconnecting', qr: null });
       setTimeout(() => connect().catch((e) => console.error('reconnexion :', e.message)), 3000);

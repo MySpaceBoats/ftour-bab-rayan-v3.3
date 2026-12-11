@@ -8,6 +8,18 @@ type Inbound = { id: string; group: string; from: string; text: string };
 const REFUSAL = "Désolé, ce numéro n'est pas autorisé à me donner des ordres.";
 const REFUSAL_GAP = 10 * 60_000;
 
+function normalizeGroups(list: unknown[]): { jid: string; name: string }[] {
+    const out: { jid: string; name: string }[] = [];
+    for (const g of list as any[]) {
+        if (out.length >= 200) break;
+        if (!g || typeof g !== "object") continue;
+        const jid = typeof g.jid === "string" ? g.jid : typeof g.id === "string" ? g.id : "";
+        if (!jid) continue;
+        out.push({ jid, name: typeof g.name === "string" ? g.name.trim().slice(0, 80) : "" });
+    }
+    return out;
+}
+
 export async function handleInbound(db: D1Like, m: Inbound, now: number): Promise<"ignored" | "duplicate" | "refused" | "replied"> {
     const group = await store.getGroup(db);
     if (!group || group.jid !== m.group || !hasTag(m.text)) return "ignored";
@@ -55,7 +67,7 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
     try {
         if (route === "/state" && request.method === "POST") {
             if (!str(body.status)) return json({ error: "status requis" }, 400);
-            await store.saveState(db, { status: body.status, qr: body.qr, phone: body.phone, groups: Array.isArray(body.groups) ? body.groups : undefined });
+            await store.saveState(db, { status: body.status, qr: body.qr, phone: body.phone, groups: Array.isArray(body.groups) ? normalizeGroups(body.groups) : undefined });
             return json({ ok: true });
         }
         if (route === "/session") {

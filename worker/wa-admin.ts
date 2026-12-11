@@ -73,6 +73,10 @@ export async function handleWaAdminRequest(request: Request, env: Env, cors: Rec
                 await store.enqueue(db, group.jid, "Jarvis est connecté.", now);
                 return json({ ok: true });
             }
+            case "reset": {
+                await store.resetLine(db);
+                return json({ ok: true });
+            }
             default:
                 return json({ error: "Action inconnue" }, 400);
         }

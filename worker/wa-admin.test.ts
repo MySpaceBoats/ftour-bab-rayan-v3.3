@@ -95,3 +95,16 @@ describe("handleWaAdminRequest", () => {
         expect(r!.status).toBe(503);
     });
 });
+
+describe("reset action", () => {
+    it("admin resets a logged-out line", async () => {
+        await s.saveState(d, { status: "logged_out" });
+        await s.putSession(d, "sealed");
+        expect((await post({ action: "reset" }))!.status).toBe(200);
+        expect((await s.getState(d)).status).toBe("idle");
+        expect(await s.getSession(d)).toBeNull();
+    });
+    it("non-admin gets 403", async () => {
+        expect((await post({ action: "reset" }, { role: "user" }))!.status).toBe(403);
+    });
+});

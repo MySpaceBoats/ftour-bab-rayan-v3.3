@@ -105,3 +105,17 @@ describe("handleWaAgentRequest", () => {
         expect(JSON.parse(t)).toEqual({ error: "erreur interne" });
     });
 });
+
+describe("/state groups normalisation", () => {
+    it("keeps only valid groups, mapping id to jid", async () => {
+        const res = await handleWaAgentRequest(
+            new Request("https://x.test/api/wa-agent/state", {
+                method: "POST",
+                headers: { Authorization: "Bearer sek", "Content-Type": "application/json" },
+                body: JSON.stringify({ status: "connected", groups: [{ id: "1@g.us", name: "A" }, { jid: "2@g.us", name: "B" }, { name: "x" }, 5] }),
+            }),
+            { DB: d, WA_AGENT_SECRET: "sek" }, {});
+        expect(res!.status).toBe(200);
+        expect((await s.getState(d)).groups).toEqual([{ jid: "1@g.us", name: "A" }, { jid: "2@g.us", name: "B" }]);
+    });
+});
