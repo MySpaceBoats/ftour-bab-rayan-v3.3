@@ -89,4 +89,19 @@ describe("handleWaAgentRequest", () => {
         expect(r.status).toBe(200);
         expect((await s.getState(d)).paused_until).toBeGreaterThan(Date.now());
     });
+
+    it("non-object JSON bodies give 400", async () => {
+        for (const b of [null, [1], "str", 5]) {
+            expect((await handleWaAgentRequest(req("/inbox", "POST", b), env(), {}))!.status).toBe(400);
+        }
+    });
+
+    it("500 hides exception text", async () => {
+        const bad = { prepare() { throw new Error("secret-detail"); }, batch: async () => [] } as unknown as D1Like;
+        const r = (await handleWaAgentRequest(req("/claim"), { ...env(), DB: bad }, {}))!;
+        expect(r.status).toBe(500);
+        const t = await r.text();
+        expect(t).not.toContain("secret-detail");
+        expect(JSON.parse(t)).toEqual({ error: "erreur interne" });
+    });
 });

@@ -48,6 +48,7 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
     if (request.method === "POST" || request.method === "PUT") {
         const raw = await request.text();
         if (raw) { try { body = JSON.parse(raw); } catch { return json({ error: "JSON invalide" }, 400); } }
+        if (body === null || typeof body !== "object" || Array.isArray(body)) return json({ error: "JSON invalide" }, 400);
     }
     const str = (v: unknown) => typeof v === "string";
 
@@ -83,8 +84,8 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
             if (body.forbidden) await store.pauseFor(db, 6, now);
             return json({ ok: true });
         }
-    } catch (e) {
-        return json({ error: e instanceof Error ? e.message : "Erreur interne" }, 500);
+    } catch {
+        return json({ error: "erreur interne" }, 500);
     }
     return json({ error: "Introuvable" }, 404);
 }

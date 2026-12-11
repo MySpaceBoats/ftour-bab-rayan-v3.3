@@ -92,4 +92,23 @@ describe("wa-store", () => {
         const r = await d.prepare("SELECT wa_id FROM wa_inbox").all<{ wa_id: string }>();
         expect(r.results.map(x => x.wa_id)).toEqual(["new"]);
     });
+
+    it("crashed agent: one retake, then failed 'abandonné'", async () => {
+        const id = await s.enqueue(d, "g@g.us", "x", NOW);
+        expect(await s.claimOutbox(d, NOW)).toHaveLength(1);
+        expect((await s.claimOutbox(d, NOW + 6 * MIN)).map(x => x.id)).toEqual([id]);
+        expect(await s.claimOutbox(d, NOW + 12 * MIN)).toEqual([]);
+        const row = await d.prepare("SELECT status, error FROM wa_outbox WHERE id=?").bind(id).first<any>();
+        expect(row).toMatchObject({ status: "failed", error: "abandonné" });
+    });
+
+    it("markSent is guarded by status", async () => {
+        const id = await s.enqueue(d, "g@g.us", "x", NOW);
+        await s.claimOutbox(d, NOW);
+        await s.markSent(d, id, true, NOW);
+        await s.markSent(d, id, false, NOW + MIN, "late");
+        await s.markSent(d, id, true, NOW + 2 * MIN);
+        const row = await d.prepare("SELECT status, sent_at FROM wa_outbox WHERE id=?").bind(id).first<any>();
+        expect(row).toMatchObject({ status: "sent", sent_at: NOW });
+    });
 });

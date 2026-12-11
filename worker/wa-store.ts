@@ -9,6 +9,7 @@ export type WaOut = { id: number; group_jid: string; text: string };
 const DAY = 86_400_000;
 const STALE = 5 * 60_000;
 const MAX_TRIES = 3;
+const MAX_RETAKE_TRIES = 2; // a stale `sending` row is retaken once at most
 
 export async function getState(db: D1Like): Promise<WaState> {
     const r = await db.prepare("SELECT status, qr, phone, groups, paused_until, line_start FROM wa_state WHERE id=1").first<any>();
@@ -79,6 +80,8 @@ export async function sentLast24h(db: D1Like, now: number): Promise<number> {
 }
 
 export async function claimOutbox(db: D1Like, now: number, limit = 5, max = 60): Promise<WaOut[]> {
+    await db.prepare("UPDATE wa_outbox SET status='failed', error='abandonné' WHERE status='sending' AND claimed_at < ? AND tries >= ?")
+        .bind(now - STALE, MAX_RETAKE_TRIES).run();
     const st = await getState(db);
     if (now < st.paused_until) return [];
     const lineDays = st.line_start ? Math.max(0, Math.floor((now - Date.parse(st.line_start)) / DAY)) : 0;
@@ -87,14 +90,14 @@ export async function claimOutbox(db: D1Like, now: number, limit = 5, max = 60):
     if (n <= 0) return [];
     const { results } = await db.prepare(
         `SELECT id FROM wa_outbox WHERE status='queued' OR (status='sending' AND claimed_at < ? AND tries < ?) ORDER BY id LIMIT ?`
-    ).bind(now - STALE, MAX_TRIES, n).all<{ id: number }>();
+    ).bind(now - STALE, MAX_RETAKE_TRIES, n).all<{ id: number }>();
     if (!results.length) return [];
     const ids = results.map(r => r.id);
     const ph = ids.map(() => "?").join(",");
     await db.prepare(
         `UPDATE wa_outbox SET status='sending', claimed_at=?, tries=tries+1
-         WHERE id IN (${ph}) AND (status='queued' OR (status='sending' AND claimed_at < ?))`
-    ).bind(now, ...ids, now - STALE).run();
+         WHERE id IN (${ph}) AND (status='queued' OR (status='sending' AND claimed_at < ? AND tries < ?))`
+    ).bind(now, ...ids, now - STALE, MAX_RETAKE_TRIES).run();
     const out = await db.prepare(
         `SELECT id, group_jid, text FROM wa_outbox WHERE id IN (${ph}) AND status='sending' AND claimed_at=? ORDER BY id`
     ).bind(...ids, now).all<WaOut>();
@@ -103,12 +106,12 @@ export async function claimOutbox(db: D1Like, now: number, limit = 5, max = 60):
 
 export async function markSent(db: D1Like, id: number, ok: boolean, now: number, error?: string): Promise<void> {
     if (ok) {
-        await db.prepare("UPDATE wa_outbox SET status='sent', sent_at=?, error=NULL WHERE id=?").bind(now, id).run();
+        await db.prepare("UPDATE wa_outbox SET status='sent', sent_at=?, error=NULL WHERE id=? AND status='sending'").bind(now, id).run();
         await db.prepare("UPDATE wa_state SET line_start=? WHERE id=1 AND line_start IS NULL").bind(new Date(now).toISOString().slice(0, 10)).run();
         return;
     }
     await db.prepare(
-        "UPDATE wa_outbox SET status=CASE WHEN tries >= ? THEN 'failed' ELSE 'queued' END, error=? WHERE id=?"
+        "UPDATE wa_outbox SET status=CASE WHEN tries >= ? THEN 'failed' ELSE 'queued' END, error=? WHERE id=? AND status='sending'"
     ).bind(MAX_TRIES, error ?? null, id).run();
 }
 
