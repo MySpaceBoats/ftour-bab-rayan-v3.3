@@ -1,0 +1,199 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "wouter";
+import { toast } from "sonner";
+import { getStoredSession } from "@/_core/authSession";
+import RequireRole from "@/components/RequireRole";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+    AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+    AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
+// ponytail: même origine que tRPC (VITE_API_URL ou /api/trpc), comme AdminSuperAssistant.
+const ENDPOINT = (import.meta.env.VITE_API_URL || "/api/trpc").replace(/\/api\/trpc\/?$/, "") + "/api/wa-admin";
+
+type Level = "member" | "admin";
+type WaData = {
+    state: { status: string; qr: string | null; phone: string | null; groups: { jid: string; name: string }[]; pausedUntil: number | null };
+    group: { jid: string; name: string } | null;
+    members: { phone: string; name: string; level: Level }[];
+    sentToday: number;
+};
+
+const STATUS_LABELS: Record<string, string> = {
+    idle: "Arrêté",
+    starting: "Démarrage…",
+    qr: "En attente du scan du QR code",
+    connected: "Connecté",
+    reconnecting: "Reconnexion…",
+    logged_out: "Déconnecté par WhatsApp",
+};
+
+/** Libellé français du statut ; le numéro est ajouté quand connecté. */
+export function statusLabel(status: string, phone: string | null): string {
+    const base = STATUS_LABELS[status] ?? status;
+    return status === "connected" && phone ? `${base} (+${phone.replace(/^\+/, "")})` : base;
+}
+
+/** « En pause jusqu'à HH:MM » si la pause est active, sinon null. */
+export function pauseLabel(pausedUntil: number | null, now = Date.now()): string | null {
+    if (!pausedUntil || pausedUntil <= now) return null;
+    return `En pause jusqu'à ${new Date(pausedUntil).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+async function call(method: "GET" | "POST", body?: unknown) {
+    const res = await fetch(ENDPOINT, {
+        method,
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${getStoredSession()?.accessToken ?? ""}` },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.error ?? `Erreur ${res.status}`);
+    return data;
+}
+
+export default function AdminWhatsapp() {
+    const [data, setData] = useState<WaData | null>(null);
+    const [name, setName] = useState("");
+    const [phone, setPhone] = useState("");
+    const [level, setLevel] = useState<Level>("member");
+    const [confirmReset, setConfirmReset] = useState(false);
+    const inFlight = useRef(false);
+
+    const refresh = useCallback(async () => {
+        if (inFlight.current) return;
+        inFlight.current = true;
+        try { setData(await call("GET")); } catch (e) { toast.error(e instanceof Error ? e.message : "Erreur"); } finally { inFlight.current = false; }
+    }, []);
+
+    useEffect(() => {
+        void refresh();
+        const t = setInterval(() => void refresh(), 3000);
+        return () => clearInterval(t);
+    }, [refresh]);
+
+    async function act(body: Record<string, unknown>, ok?: string): Promise<boolean> {
+        try {
+            await call("POST", body);
+            if (ok) toast.success(ok);
+            await refresh();
+            return true;
+        } catch (e) {
+            toast.error(e instanceof Error ? e.message : "Erreur");
+            return false;
+        }
+    }
+
+    async function addMember(e: React.FormEvent) {
+        e.preventDefault();
+        if (await act({ action: "member:add", phone: phone.trim(), name: name.trim(), level }, "Membre ajouté")) {
+            setName("");
+            setPhone("");
+        }
+    }
+
+    const st = data?.state;
+    const paused = st ? pauseLabel(st.pausedUntil) : null;
+
+    return (
+        <RequireRole route="/admin/whatsapp">
+            <div className="container mx-auto p-6 space-y-4 max-w-3xl">
+                <div className="flex items-center justify-between">
+                    <h1 className="text-2xl font-bold">WhatsApp Jarvis</h1>
+                    <Link href="/admin"><Button variant="ghost">Retour</Button></Link>
+                </div>
+
+                <Card>
+                    <CardHeader><CardTitle>Statut</CardTitle></CardHeader>
+                    <CardContent className="space-y-3">
+                        {!st ? <p className="text-muted-foreground">Chargement…</p> : (
+                            <>
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <Badge variant={st.status === "connected" ? "default" : "secondary"}>{statusLabel(st.status, st.phone)}</Badge>
+                                    {paused && <Badge variant="outline">{paused}</Badge>}
+                                    <span className="text-sm text-muted-foreground">Envoyés sur 24 h : {data!.sentToday}</span>
+                                </div>
+                                {st.status === "qr" && st.qr && (
+                                    <img src={st.qr} alt="QR code WhatsApp à scanner avec le téléphone du numéro dédié" className="w-56 h-56 border rounded" />
+                                )}
+                                {st.status === "logged_out" && (
+                                    <Button variant="destructive" onClick={() => setConfirmReset(true)}>Réassocier le numéro (nouveau QR)</Button>
+                                )}
+                                <div className="flex flex-wrap gap-2">
+                                    {paused
+                                        ? <Button variant="outline" onClick={() => act({ action: "pause", hours: 0 }, "Envois repris")}>Reprendre</Button>
+                                        : <Button variant="outline" onClick={() => act({ action: "pause", hours: 6 }, "Envois en pause pour 6 h")}>Pause 6 h</Button>}
+                                    <Button variant="outline" onClick={() => act({ action: "test" }, "Test mis en file d'envoi")}>Envoyer un test</Button>
+                                </div>
+                            </>
+                        )}
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader><CardTitle>Groupe</CardTitle></CardHeader>
+                    <CardContent className="space-y-2">
+                        <p className="text-sm">Groupe activé : <strong>{data?.group?.name ?? "aucun"}</strong></p>
+                        <select
+                            className="w-full border rounded-md h-9 px-2 bg-background"
+                            value={data?.group?.jid ?? ""}
+                            onChange={e => {
+                                const g = st?.groups.find(x => x.jid === e.target.value);
+                                if (g) void act({ action: "group", jid: g.jid, name: g.name || g.jid }, "Groupe activé");
+                            }}
+                        >
+                            <option value="" disabled>Choisir un groupe…</option>
+                            {st?.groups.map(g => <option key={g.jid} value={g.jid}>{g.name || g.jid}</option>)}
+                        </select>
+                        {st && st.groups.length === 0 && <p className="text-sm text-muted-foreground">Aucun groupe détecté : ajoutez le numéro dans un groupe WhatsApp.</p>}
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader><CardTitle>Membres autorisés</CardTitle></CardHeader>
+                    <CardContent className="space-y-4">
+                        <table className="w-full text-sm">
+                            <thead><tr className="text-left text-muted-foreground"><th className="py-1">Nom</th><th>Numéro</th><th>Niveau</th><th /></tr></thead>
+                            <tbody>
+                                {data?.members.map(m => (
+                                    <tr key={m.phone} className="border-t">
+                                        <td className="py-1">{m.name}</td>
+                                        <td>+{m.phone.replace(/^\+/, "")}</td>
+                                        <td><Badge variant={m.level === "admin" ? "default" : "secondary"}>{m.level === "admin" ? "Admin" : "Membre"}</Badge></td>
+                                        <td className="text-right"><Button size="sm" variant="ghost" onClick={() => act({ action: "member:remove", phone: m.phone }, "Membre retiré")}>Retirer</Button></td>
+                                    </tr>
+                                ))}
+                                {data && data.members.length === 0 && <tr><td colSpan={4} className="py-2 text-muted-foreground">Aucun membre autorisé.</td></tr>}
+                            </tbody>
+                        </table>
+                        <form onSubmit={addMember} className="flex flex-wrap gap-2">
+                            <Input className="flex-1 min-w-32" placeholder="Nom" value={name} onChange={e => setName(e.target.value)} aria-label="Nom" />
+                            <Input className="flex-1 min-w-40" placeholder="+212612345678" value={phone} onChange={e => setPhone(e.target.value)} aria-label="Numéro international" />
+                            <select className="border rounded-md h-9 px-2 bg-background" value={level} onChange={e => setLevel(e.target.value as Level)} aria-label="Niveau">
+                                <option value="member">Membre</option>
+                                <option value="admin">Admin</option>
+                            </select>
+                            <Button type="submit">Ajouter</Button>
+                        </form>
+                    </CardContent>
+                </Card>
+
+                <AlertDialog open={confirmReset} onOpenChange={setConfirmReset}>
+                    <AlertDialogContent>
+                        <AlertDialogHeader>
+                            <AlertDialogTitle>Réassocier le numéro ?</AlertDialogTitle>
+                            <AlertDialogDescription>L'ancienne session est effacée et un nouveau QR code apparaîtra d'ici environ 5 minutes.</AlertDialogDescription>
+                        </AlertDialogHeader>
+                        <AlertDialogFooter>
+                            <AlertDialogCancel>Annuler</AlertDialogCancel>
+                            <AlertDialogAction onClick={() => void act({ action: "reset" }, "Session effacée, nouveau QR dans quelques minutes")}>Réassocier</AlertDialogAction>
+                        </AlertDialogFooter>
+                    </AlertDialogContent>
+                </AlertDialog>
+            </div>
+        </RequireRole>
+    );
+}

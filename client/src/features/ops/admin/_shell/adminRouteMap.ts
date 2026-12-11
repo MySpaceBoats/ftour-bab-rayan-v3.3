@@ -72,6 +72,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     group: 'Système',
     items: [
       { id: 'utilisateurs', label: 'Utilisateurs',      route: '/admin/utilisateurs' },
+      { id: 'whatsapp',     label: 'WhatsApp Jarvis',   route: '/admin/whatsapp' },
       { id: 'unified',      label: 'Dashboard unifié',  route: '/admin/unified-dashboard' },
     ],
   },
@@ -121,6 +122,7 @@ export const ROUTE_TO_NAV_ID: Record<string, string> = {
   '/admin/contenu': 'contenu',
   '/admin/equipe': 'equipe',
   '/admin/utilisateurs': 'utilisateurs',
+  '/admin/whatsapp': 'whatsapp',
   '/admin/unified-dashboard': 'unified',
   '/admin/scan-reservation': 'reservations-cal',
   '/admin/goodies': 'orders',
@@ -168,6 +170,7 @@ export const ROUTE_TO_TITLE: Record<string, string> = {
   '/admin/contenu': 'Contenu Éditorial',
   '/admin/equipe': 'Équipe',
   '/admin/utilisateurs': 'Utilisateurs',
+  '/admin/whatsapp': 'WhatsApp Jarvis',
   '/admin/unified-dashboard': 'Dashboard Unifié',
   '/admin/goodies': 'Commandes Goodies',
   '/admin/pastries': 'Commandes Pâtisserie',
