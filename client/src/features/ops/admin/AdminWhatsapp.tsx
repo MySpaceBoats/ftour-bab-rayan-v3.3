@@ -167,6 +167,7 @@ export default function AdminWhatsapp() {
                     <CardContent className="space-y-2">
                         <p className="text-sm">Groupe activé : <strong>{data?.group?.name ?? "aucun"}</strong></p>
                         <select
+                            aria-label="Groupe WhatsApp du backoffice"
                             className="w-full border rounded-md h-9 px-2 bg-background"
                             disabled={busy}
                             value={data?.group?.jid ?? ""}

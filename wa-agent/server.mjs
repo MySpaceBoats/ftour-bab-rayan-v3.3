@@ -9,6 +9,7 @@ import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, ji
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { authSnapshot } from './auth-hash.mjs';
+import { deliverBatch } from './deliver.mjs';
 
 const { API, SECRET } = process.env;
 const AUTH = '/tmp/wa-auth';
@@ -77,7 +78,9 @@ async function connect() {
       const code = u.lastDisconnect?.error?.output?.statusCode;
       if (code === DisconnectReason.loggedOut) {
         loggedOut = true;
-        await pushState({ status: 'logged_out', qr: null, phone: null });
+        for (let i = 0; i < 5; i++) {
+          try { await call('/state', 'POST', { ...state, status: 'logged_out', qr: null, phone: null }); break; } catch (e) { console.error('état :', e.message); await wait(2_000); }
+        }
         log('déconnecté depuis le téléphone : arrêt (re-jumelage via reset admin)');
         process.exit(0);
       }
@@ -106,20 +109,17 @@ async function loop() {
     if (loggedOut || state.status !== 'connected') continue;
     try {
       const { messages } = await call('/claim', 'POST', {});
-      for (const m of messages ?? []) {
-        await sock.sendPresenceUpdate('composing', m.group).catch(() => {});
-        await wait(m.typingMs);
-        await sock.sendPresenceUpdate('paused', m.group).catch(() => {});
-        try {
-          await sock.sendMessage(m.group, { text: m.text });
-          await call('/sent', 'POST', { id: m.id, ok: true });
-        } catch (e) {
-          const forbidden = e?.output?.statusCode === 403 || /\b403\b/.test(String(e?.message));
-          console.error('envoi', m.id, ':', String(e?.message).slice(0, 100));
-          await call('/sent', 'POST', { id: m.id, ok: false, error: String(e?.message).slice(0, 300), ...(forbidden && { forbidden: true }) }).catch(() => {});
-          if (forbidden) break; // le Worker met l'envoi en pause
-        }
-      }
+      await deliverBatch({
+        send: (m) => sock.sendMessage(m.group, { text: m.text }),
+        report: (b) => call('/sent', 'POST', b),
+        sleep: wait,
+        log: console.error,
+        before: async (m) => {
+          await sock.sendPresenceUpdate('composing', m.group).catch(() => {});
+          await wait(m.typingMs);
+          await sock.sendPresenceUpdate('paused', m.group).catch(() => {});
+        },
+      }, messages ?? []);
     } catch (e) { console.error('claim :', e.message); }
   }
 }
