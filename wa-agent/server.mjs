@@ -3,12 +3,12 @@
 // Parle au Worker via /api/wa-agent/* (Bearer SECRET). La session (fichiers d'auth) est restaurée depuis le Worker au démarrage
 // et renvoyée (PUT /session) quand elle change : le disque du conteneur est éphémère.
 import http from 'node:http';
-import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, jidNormalizedUser, useMultiFileAuthState } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
+import { authSnapshot } from './auth-hash.mjs';
 
 const { API, SECRET } = process.env;
 const AUTH = '/tmp/wa-auth';
@@ -16,7 +16,7 @@ const logger = pino({ level: 'warn' });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
-let sock = null, pushTimer = null, lastHash = '';
+let sock = null, pushTimer = null, lastHash = '', restored = false;
 let state = { status: 'starting', qr: null, phone: null, groups: undefined };
 let loggedOut = false;
 
@@ -44,14 +44,17 @@ async function restoreAuth() {
   const { session } = await call('/session', 'GET');
   const files = session ? JSON.parse(session) : {};
   for (const [name, content] of Object.entries(files)) if (/^[\w.@:-]+$/.test(name)) writeFileSync(join(AUTH, name), content);
+  restored = true; // jamais de PUT /session avant ce point : un dossier vide écraserait la session sauvegardée
 }
 // Pousse la session si le contenu des fichiers a changé (les clés Signal changent sans événement creds.update).
 async function pushAuth() {
-  if (loggedOut) return;
-  const files = Object.fromEntries(readdirSync(AUTH).sort().map((n) => [n, readFileSync(join(AUTH, n), 'utf8')]));
-  const session = JSON.stringify(files), hash = createHash('sha256').update(session).digest('hex');
-  if (hash === lastHash) return;
-  try { await call('/session', 'PUT', { session }); lastHash = hash; } catch (e) { console.error('sauvegarde session :', e.message); }
+  if (loggedOut || !restored) return;
+  try {
+    const { session, hash, hasCreds } = authSnapshot(AUTH);
+    if (!hasCreds || hash === lastHash) return;
+    await call('/session', 'PUT', { session });
+    lastHash = hash;
+  } catch (e) { console.error('sauvegarde session :', e.message); }
 }
 const schedulePush = () => { clearTimeout(pushTimer); pushTimer = setTimeout(pushAuth, 5_000); };
 setInterval(pushAuth, 30_000);
