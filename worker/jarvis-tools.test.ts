@@ -14,8 +14,8 @@ const setup = async () => {
     for (const t of ["t_orders", "t_terroir_orders", "t_shop_orders"]) await x(`CREATE TABLE ${t} (id INTEGER PRIMARY KEY, total_amount REAL, created_at TEXT, status TEXT)`);
     await x("INSERT INTO t_ramadan_days VALUES (1,'2026-02-18',12),(2,'2026-02-19',12),(3,'2025-03-01',11)");
     await x("INSERT INTO donations_v2 (amount,status,created_at,donor_name,donor_email) VALUES ('100','received','2026-02-18T10:00:00Z','A','a@x'),('50.5','received','2026-02-19T23:00:00Z','B','b@x'),('999','pending','2026-02-18T10:00:00Z','C','c@x'),('7','received','2025-03-01T10:00:00Z','D','d@x')");
-    await x("INSERT INTO t_restaurant_reservations VALUES (1,4,'2026-02-18','submitted'),(2,6,'2026-02-19','confirmed'),(3,9,'2025-03-01','submitted'),(4,50,'2026-02-18','cancelled')");
-    await x("INSERT INTO t_volunteers VALUES (1,1,'v','registered'),(2,2,'w','registered'),(3,3,'z','registered'),(4,1,'q','cancelled')");
+    await x("INSERT INTO t_restaurant_reservations VALUES (1,4,'2026-02-18','submitted'),(2,6,'2026-02-19','confirmed'),(3,9,'2025-03-01','submitted'),(4,50,'2026-02-18','cancelled'),(5,70,'2026-02-18','no_show')");
+    await x("INSERT INTO t_volunteers VALUES (1,1,'v','registered'),(2,2,'w','registered'),(3,3,'z','registered'),(4,1,'q','cancelled'),(5,1,'r','absent')");
     await x("INSERT INTO t_orders VALUES (1,10,'2026-02-18T09:00:00Z','reserved'),(2,500,'2026-02-18T09:00:00Z','cancelled')");
     await x("INSERT INTO t_terroir_orders VALUES (1,20,'2026-02-19T09:00:00Z','created'),(2,500,'2026-02-19T09:00:00Z','rejected')");
     await x("INSERT INTO t_shop_orders VALUES (1,30,'2025-03-01T09:00:00Z','reserved'),(2,500,'2025-03-01T09:00:00Z','failed')");
@@ -73,5 +73,54 @@ describe("jarvisTools", () => {
     it("chiffres domaine inconnu : erreur", async () => {
         const { t } = await setup();
         await expect(t("chiffres").run({ domaine: "inconnu" })).rejects.toThrow();
+    });
+    it("chiffres exclut no_show et absent", async () => {
+        const { t } = await setup();
+        expect(await t("chiffres").run({ domaine: "reservations", edition: 12 })).toMatchObject({ count: 2, seats_total: 10 });
+        expect(await t("chiffres").run({ domaine: "benevoles", edition: 12 })).toMatchObject({ count: 2 });
+        expect(await t("chiffres").run({ domaine: "benevoles" })).toMatchObject({ count: 3 });
+    });
+    it("task_add / tasks_list / task_done heureux", async () => {
+        const { t } = await setup();
+        const { id } = (await t("task_add").run({ title: "x", due: "2026-12-20T18:00" })) as any;
+        expect(((await t("tasks_list").run({ status: "open" })) as any[])).toHaveLength(1);
+        expect(await t("task_done").run({ id })).toEqual({ ok: true });
+        expect(((await t("tasks_list").run({ status: "open" })) as any[])).toHaveLength(0);
+        expect(((await t("tasks_list").run({ status: "bogus" })) as any[])).toHaveLength(1);
+        expect(((await t("tasks_list").run({ status: "done", limit: -5 })) as any[])).toHaveLength(1);
+    });
+    it("task_done : id inexistant ou non numérique", async () => {
+        const { t } = await setup();
+        await expect(t("task_done").run({ id: 999 })).rejects.toThrow("Tâche introuvable");
+        await expect(t("task_done").run({ id: "abc" })).rejects.toThrow("Tâche introuvable");
+    });
+    it("events_list heureux", async () => {
+        const { t } = await setup();
+        await t("event_add").run({ title: "iftar", starts: "2026-12-20T18:00" });
+        expect(((await t("events_list").run({})) as any[])).toHaveLength(1);
+    });
+    it("reminder_cancel : heureux, déjà annulé, inexistant, non numérique", async () => {
+        const { t } = await setup();
+        const { id } = (await t("reminder_add").run({ text: "x", due: "2026-12-20T18:00" })) as any;
+        expect(await t("reminder_cancel").run({ id })).toEqual({ ok: true });
+        await expect(t("reminder_cancel").run({ id })).rejects.toThrow("Rappel introuvable ou déjà traité");
+        await expect(t("reminder_cancel").run({ id: 999 })).rejects.toThrow("Rappel introuvable ou déjà traité");
+        await expect(t("reminder_cancel").run({ id: "abc" })).rejects.toThrow("Rappel introuvable ou déjà traité");
+    });
+    it("reminders_list : pending par défaut", async () => {
+        const { t } = await setup();
+        const { id } = (await t("reminder_add").run({ text: "a", due: "2026-12-20T18:00" })) as any;
+        await t("reminder_add").run({ text: "b", due: "2026-12-21T18:00" });
+        await t("reminder_cancel").run({ id });
+        const rows = (await t("reminders_list").run({})) as any[];
+        expect(rows).toHaveLength(1);
+        expect(rows[0].status).toBe("pending");
+    });
+    it("limit négatif ou nul est borné à au moins 1", async () => {
+        const { t } = await setup();
+        await t("note_add").run({ text: "a" });
+        await t("note_add").run({ text: "b" });
+        expect(((await t("notes_list").run({ limit: -5 })) as any[])).toHaveLength(1);
+        expect(((await t("notes_list").run({ limit: 0 })) as any[]).length).toBe(2);
     });
 });

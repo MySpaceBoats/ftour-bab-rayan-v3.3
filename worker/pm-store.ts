@@ -28,9 +28,10 @@ export async function audit(db: D1Like, actor: string, action: string, ref: stri
 }
 
 /** Run a write with RETURNING id; audit only if a row was actually affected. */
-async function auditedWrite(db: D1Like, sql: string, params: unknown[], actor: string, action: string, id: number): Promise<void> {
+async function auditedWrite(db: D1Like, sql: string, params: unknown[], actor: string, action: string, id: number): Promise<boolean> {
     const r = await db.prepare(`${sql} RETURNING id`).bind(...params).first<{ id: number }>();
     if (r) await audit(db, actor, action, String(id), Date.now());
+    return !!r;
 }
 
 // --- notes ---
@@ -57,9 +58,9 @@ export async function addTask(db: D1Like, t: { title: string; assignee?: string;
     await audit(db, actor, "task.add", String(r!.id), now);
     return r!.id;
 }
-export async function setTaskStatus(db: D1Like, id: number, status: "open" | "done", actor = "inconnu"): Promise<void> {
+export async function setTaskStatus(db: D1Like, id: number, status: "open" | "done", actor = "inconnu"): Promise<boolean> {
     if (status !== "open" && status !== "done") throw new Error("Statut invalide");
-    await auditedWrite(db, "UPDATE pm_tasks SET status=? WHERE id=?", [status, id], actor, `task.${status}`, id);
+    return auditedWrite(db, "UPDATE pm_tasks SET status=? WHERE id=?", [status, id], actor, `task.${status}`, id);
 }
 export async function listTasks(db: D1Like, status?: "open" | "done"): Promise<PmTask[]> {
     const cols = "SELECT id, title, assignee, due_at, status, created_at FROM pm_tasks";
@@ -99,9 +100,12 @@ export async function addReminder(db: D1Like, r: { text: string; due_at: number 
     await audit(db, actor, "reminder.add", String(row!.id), now);
     return row!.id;
 }
-export async function listReminders(db: D1Like): Promise<PmReminder[]> {
-    return (await db.prepare("SELECT id, text, due_at, status, created_at, sent_at FROM pm_reminders ORDER BY due_at, id").all<PmReminder>()).results;
+export async function listReminders(db: D1Like, status?: PmReminder["status"], limit?: number): Promise<PmReminder[]> {
+    const cols = "SELECT id, text, due_at, status, created_at, sent_at FROM pm_reminders";
+    if (status === undefined && limit === undefined) return (await db.prepare(`${cols} ORDER BY due_at, id`).all<PmReminder>()).results;
+    const st = status === "sent" || status === "cancelled" ? status : "pending";
+    return (await db.prepare(`${cols} WHERE status=? ORDER BY due_at, id LIMIT ?`).bind(st, limit ?? 50).all<PmReminder>()).results;
 }
-export async function cancelReminder(db: D1Like, id: number, actor = "inconnu"): Promise<void> {
-    await auditedWrite(db, "UPDATE pm_reminders SET status='cancelled' WHERE id=? AND status='pending'", [id], actor, "reminder.cancel", id);
+export async function cancelReminder(db: D1Like, id: number, actor = "inconnu"): Promise<boolean> {
+    return auditedWrite(db, "UPDATE pm_reminders SET status='cancelled' WHERE id=? AND status='pending'", [id], actor, "reminder.cancel", id);
 }

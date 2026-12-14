@@ -15,10 +15,11 @@ function toMs(v: unknown): number {
     return ms;
 }
 const optMs = (v: unknown) => (v == null || v === "" ? null : toMs(v));
+const lim = (v: unknown) => Math.max(1, Math.min(Math.trunc(Number(v)) || 50, 50));
 const fmt = (ms: number | null) => (ms == null ? null : formatCasablanca(ms));
 
 const DOMAINES = ["reservations", "dons", "benevoles", "commandes"] as const;
-const DEAD = "status NOT IN ('cancelled','canceled','rejected','refused','declined','failed','expired')";
+const DEAD = "status NOT IN ('cancelled','canceled','rejected','refused','declined','failed','expired','no_show','absent')";
 const ORDER_TABLES = ["t_orders", "t_terroir_orders", "t_shop_orders"] as const;
 
 async function chiffres(db: D1Like, domaine: unknown, edition: unknown): Promise<unknown> {
@@ -65,24 +66,32 @@ export function jarvisTools(db: D1Like, actor: Actor, now: number): Tool[] {
         { name: "note_add", description: "Ajoute une note au projet.", parameters: obj({ text: str("texte de la note") }, ["text"]),
             run: async a => ({ id: await addNote(db, a.text, who, now) }) },
         { name: "notes_list", description: "Liste les notes récentes.", parameters: obj({ limit: num("max 50") }),
-            run: async a => (await listNotes(db, a.limit ? Math.min(Number(a.limit) || 50, 50) : 50)).map(n => ({ ...n, created_at: fmt(n.created_at) })) },
+            run: async a => (await listNotes(db, lim(a.limit))).map(n => ({ ...n, created_at: fmt(n.created_at) })) },
         { name: "task_add", description: "Crée une tâche.", parameters: obj({ title: str("titre"), assignee: str("responsable"), due: str("échéance AAAA-MM-JJTHH:mm (Casablanca)") }, ["title"]),
             run: async a => ({ id: await addTask(db, { title: a.title, assignee: a.assignee, due_at: optMs(a.due) }, now, who) }) },
         { name: "task_done", description: "Marque une tâche comme faite.", parameters: obj({ id: num("id de la tâche") }, ["id"]),
-            run: async a => { await setTaskStatus(db, Number(a.id), "done", who); return { ok: true }; } },
-        { name: "tasks_list", description: "Liste les tâches (open ou done).", parameters: obj({ status: { type: "string", enum: ["open", "done"] } }),
-            run: async a => (await listTasks(db, a.status)).map(t => ({ ...t, due_at: fmt(t.due_at), created_at: fmt(t.created_at) })) },
+            run: async a => {
+                const id = Number(a.id);
+                if (!Number.isInteger(id) || !(await setTaskStatus(db, id, "done", who))) throw new Error("Tâche introuvable");
+                return { ok: true };
+            } },
+        { name: "tasks_list", description: "Liste les tâches (open ou done).", parameters: obj({ status: { type: "string", enum: ["open", "done"] }, limit: num("max 50") }),
+            run: async a => (await listTasks(db, a.status === "open" || a.status === "done" ? a.status : undefined)).slice(0, lim(a.limit)).map(t => ({ ...t, due_at: fmt(t.due_at), created_at: fmt(t.created_at) })) },
         { name: "event_add", description: "Ajoute un événement au calendrier.", parameters: obj({ title: str("titre"), starts: str("début AAAA-MM-JJTHH:mm"), ends: str("fin AAAA-MM-JJTHH:mm"), notes: str("notes") }, ["title", "starts"]),
             run: async a => ({ id: await addEvent(db, { title: a.title, starts_at: toMs(a.starts), ends_at: optMs(a.ends), notes: a.notes }, now, who) }) },
-        { name: "events_list", description: "Liste les événements à venir.", parameters: obj({}),
-            run: async () => (await listEvents(db, now)).map(e => ({ ...e, starts_at: fmt(e.starts_at), ends_at: fmt(e.ends_at), created_at: fmt(e.created_at) })) },
+        { name: "events_list", description: "Liste les événements à venir.", parameters: obj({ limit: num("max 50") }),
+            run: async a => (await listEvents(db, now)).slice(0, lim(a.limit)).map(e => ({ ...e, starts_at: fmt(e.starts_at), ends_at: fmt(e.ends_at), created_at: fmt(e.created_at) })) },
         { name: "reminder_add", description: "Programme un rappel.", parameters: obj({ text: str("texte du rappel"), due: str("échéance AAAA-MM-JJTHH:mm (Casablanca)") }, ["text", "due"]),
             run: async a => ({ id: await addReminder(db, { text: a.text, due_at: toMs(a.due) }, now, who) }) },
-        { name: "reminders_list", description: "Liste les rappels.", parameters: obj({}),
-            run: async () => (await listReminders(db)).map(r => ({ ...r, due_at: fmt(r.due_at), created_at: fmt(r.created_at), sent_at: fmt(r.sent_at) })) },
+        { name: "reminders_list", description: "Liste les rappels (en attente par défaut).", parameters: obj({ status: { type: "string", enum: ["pending", "sent", "cancelled"] }, limit: num("max 50") }),
+            run: async a => (await listReminders(db, a.status, lim(a.limit))).map(r => ({ ...r, due_at: fmt(r.due_at), created_at: fmt(r.created_at), sent_at: fmt(r.sent_at) })) },
         { name: "reminder_cancel", description: "Annule un rappel.", parameters: obj({ id: num("id du rappel") }, ["id"]),
-            run: async a => { await cancelReminder(db, Number(a.id), who); return { ok: true }; } },
-        { name: "chiffres", description: "Chiffres agrégés (comptes et montants, jamais de données personnelles). Exclut les statuts cancelled, canceled, rejected, refused, declined, failed, expired (réservations, bénévoles, commandes) ; dons : seulement received.", parameters: obj({ domaine: { type: "string", enum: [...DOMAINES] }, edition: num("numéro d'édition, optionnel") }, ["domaine"]),
+            run: async a => {
+                const id = Number(a.id);
+                if (!Number.isInteger(id) || !(await cancelReminder(db, id, who))) throw new Error("Rappel introuvable ou déjà traité");
+                return { ok: true };
+            } },
+        { name: "chiffres", description: "Chiffres agrégés (comptes et montants, jamais de données personnelles). Exclut les statuts cancelled, canceled, rejected, refused, declined, failed, expired, no_show, absent (réservations, bénévoles, commandes) ; dons : seulement received. Avec une édition, les réservations sans date sont exclues ; sans édition, elles sont comptées.", parameters: obj({ domaine: { type: "string", enum: [...DOMAINES] }, edition: num("numéro d'édition, optionnel") }, ["domaine"]),
             run: async a => chiffres(db, a.domaine, a.edition) },
     ];
 }
