@@ -1,5 +1,6 @@
 // Registre FERMÉ des actions que Jarvis peut proposer puis exécuter après « OUI ». Rien d'autre n'est exécutable.
 import type { D1Like } from "./gallery-d1";
+import { activeEdition } from "./editions-d1";
 import { READ_DENY, WRITE_DENY, tools, type GhEnv } from "./superassistant-tools";
 
 type Valid = { ok: true; payload: Record<string, unknown>; summary: string } | { ok: false; error: string };
@@ -11,8 +12,30 @@ export type ActionDef = {
 
 const bad = (error: string): { ok: false; error: string } => ({ ok: false, error });
 const obj = (p: unknown): Record<string, unknown> | null => (p && typeof p === "object" && !Array.isArray(p) ? (p as Record<string, unknown>) : null);
-const dayNumber = async (db: D1Like, id: number) =>
-    (await db.prepare("SELECT day_number FROM t_ramadan_days WHERE id=?").bind(id).first<{ day_number: number }>())?.day_number;
+type DayRow = { id: number; day_number: number; edition: number | null; date: string | null; capacity: number | null; registered_count: number | null };
+/** Édition courante : active, sinon la plus haute de t_ramadan_days ; null si la colonne n'existe pas. */
+async function currentEdition(db: D1Like): Promise<number | null> {
+    const act = await activeEdition(db);
+    if (act !== null) return act;
+    try { return (await db.prepare("SELECT MAX(edition) AS e FROM t_ramadan_days").first<{ e: number | null }>())?.e ?? null; }
+    catch { return null; }
+}
+/** Résout (day_number, édition) vers la ligne réelle ; édition absente => courante. */
+async function resolveDay(db: D1Like, dayNo: number, edition?: number | null): Promise<DayRow | null> {
+    const ed = edition ?? (await currentEdition(db));
+    const sel = (cols: string) => `SELECT id, day_number, ${cols} FROM t_ramadan_days WHERE day_number=?`;
+    try {
+        if (ed !== null) return await db.prepare(sel("edition, date, capacity, registered_count") + " AND edition=?").bind(dayNo, ed).first<DayRow>();
+        return await db.prepare(sel("NULL AS edition, date, capacity, registered_count")).bind(dayNo).first<DayRow>();
+    } catch { // table sans registered_count
+        const r = ed !== null
+            ? await db.prepare(sel("edition, date, capacity, NULL AS registered_count") + " AND edition=?").bind(dayNo, ed).first<DayRow>()
+            : await db.prepare(sel("NULL AS edition, date, capacity, NULL AS registered_count")).bind(dayNo).first<DayRow>();
+        return r;
+    }
+}
+const posInt = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
+const where = (d: DayRow) => `jour ${d.day_number} (édition ${d.edition ?? "?"}${d.date ? ", " + d.date : ""})`;
 
 // Même règles que superassistant-tools (safe + WRITE_DENY + READ_DENY), plus : pas de chemin absolu ni de segment « . ».
 function pathOk(p: unknown): p is string {
@@ -22,19 +45,25 @@ function pathOk(p: unknown): p is string {
     return !WRITE_DENY.test(p) && !READ_DENY.test(p) && !/^\.github\//i.test(p);
 }
 
-const dayDef = (check: (o: Record<string, unknown>) => string | null, sql: string, arg: (o: any) => unknown, say: (n: number, o: any) => string, done: (o: any) => string): ActionDef => ({
+const dayDef = (check: (o: Record<string, unknown>) => string | null, col: "is_open" | "capacity", keep: string, arg: (o: any) => unknown, say: (d: DayRow, o: any) => string, done: (o: any) => string): ActionDef => ({
     minLevel: "member",
     async validate(payload, db) {
         const o = obj(payload);
-        if (!o || !Number.isInteger(o.day) || (o.day as number) <= 0) return bad("jour invalide");
+        if (!o || !posInt(o.day_number)) return bad("day_number invalide (entier ≥ 1)");
+        if (o.edition !== undefined && !posInt(o.edition)) return bad("edition invalide (entier ≥ 1)");
         const e = check(o);
         if (e) return bad(e);
-        const n = await dayNumber(db, o.day as number);
-        if (n === undefined) return bad("jour inexistant");
-        return { ok: true, payload: o, summary: say(n, o) };
+        const d = await resolveDay(db, o.day_number, o.edition as number | undefined);
+        if (!d) return bad("jour inexistant");
+        const clean: Record<string, unknown> = { day_number: d.day_number, [keep]: o[keep] };
+        if (d.edition !== null) clean.edition = d.edition;
+        return { ok: true, payload: clean, summary: say(d, o) };
     },
     async run(env, o) {
-        const r = await env.DB.prepare(sql).bind(arg(o), new Date(Date.now()).toISOString(), o.day).run();
+        if (!posInt(o.day_number)) throw new Error("jour inexistant");
+        const d = await resolveDay(env.DB, o.day_number, o.edition as number | undefined);
+        if (!d) throw new Error("jour inexistant");
+        const r = await env.DB.prepare(`UPDATE t_ramadan_days SET ${col}=?, updated_at=? WHERE id=?`).bind(arg(o), new Date(Date.now()).toISOString(), d.id).run();
         if (r.meta?.changes === 0) throw new Error("jour inexistant");
         return done(o);
     },
@@ -43,14 +72,14 @@ const dayDef = (check: (o: Record<string, unknown>) => string | null, sql: strin
 export const ACTIONS: Record<string, ActionDef> = {
     day_set_open: dayDef(
         o => (typeof o.open === "boolean" ? null : "open doit être booléen"),
-        "UPDATE t_ramadan_days SET is_open=?, updated_at=? WHERE id=?", o => (o.open ? 1 : 0),
-        (n, o) => `${o.open ? "Ouvrir" : "Fermer"} le jour ${n} aux inscriptions`,
+        "is_open", "open", o => (o.open ? 1 : 0),
+        (d, o) => `${o.open ? "Ouvrir" : "Fermer"} le ${where(d)} aux inscriptions`,
         o => (o.open ? "jour ouvert" : "jour fermé"),
     ),
     day_set_capacity: dayDef(
         o => (Number.isInteger(o.capacity) && (o.capacity as number) >= 0 && (o.capacity as number) <= 2000 ? null : "capacité : entier entre 0 et 2000"),
-        "UPDATE t_ramadan_days SET capacity=?, updated_at=? WHERE id=?", o => o.capacity,
-        (n, o) => `Fixer la capacité du jour ${n} à ${o.capacity}`,
+        "capacity", "capacity", o => o.capacity,
+        (d, o) => `Fixer la capacité du ${where(d)} à ${o.capacity}` + (d.registered_count != null && o.capacity < d.registered_count ? ` (attention : ${d.registered_count} déjà inscrits)` : ""),
         o => `capacité fixée à ${o.capacity}`,
     ),
     site_pr: {
@@ -58,6 +87,7 @@ export const ACTIONS: Record<string, ActionDef> = {
         validate(payload) {
             const o = obj(payload);
             if (!o || typeof o.title !== "string" || !o.title.trim() || o.title.length > 120) return bad("titre : 1 à 120 caractères");
+            if (/[\r\n\t\u0000-\u001f]/.test(o.title)) return bad("titre : caractères de contrôle interdits");
             const files = o.files;
             if (!Array.isArray(files) || files.length < 1 || files.length > 5) return bad("1 à 5 fichiers");
             const seen = new Set<string>();
@@ -69,7 +99,7 @@ export const ACTIONS: Record<string, ActionDef> = {
                 seen.add(x.path as string);
             }
             const clean = files.map(f => ({ path: (f as any).path, content: (f as any).content }));
-            return { ok: true, payload: { title: o.title, files: clean }, summary: `Ouvrir une PR « ${o.title} » (${files.length} fichier${files.length > 1 ? "s" : ""})` };
+            return { ok: true, payload: { title: o.title, files: clean }, summary: `Ouvrir une PR « ${o.title.replace(/[*_~`]/g, " ")} » (${files.length} fichier${files.length > 1 ? "s" : ""} : ${clean.map(f => String(f.path).replace(/[*_~`]/g, " ").slice(0, 80)).join(", ")})` };
         },
         async run(env, payload) {
             // Re-valide tout avant la moindre requête GitHub.
