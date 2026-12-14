@@ -132,7 +132,7 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
                 else if (hc === "on") { await enableChat(db, m.group, actor.phone, now); text = "Historique réactivé."; }
                 else if (hc === "off") { await disableChat(db, m.group, now); text = "Historique désactivé et effacé pour cette conversation."; }
                 else {
-                    const st = await chatStatus(db, m.group, now);
+                    const st = await chatStatus(db, m.group);
                     text = st.enabled ? `Historique : enregistré (${st.count} message${st.count > 1 ? "s" : ""}${st.since ? `, depuis le ${dayMonth(st.since)}` : ""}).` : "Historique : désactivé pour cette conversation.";
                 }
                 if (actor.level !== "admin" && await db.prepare("SELECT 1 AS x FROM wa_outbox WHERE group_jid=? AND text=? AND created_at > ? LIMIT 1").bind(m.group, text, now - 60_000).first()) return;

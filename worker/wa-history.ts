@@ -1,7 +1,6 @@
 import type { D1Like } from "./gallery-d1";
 import { formatCasablanca } from "./pm-time";
 
-const DAY = 86_400_000;
 const MAX_TEXT = 2000;
 const LINE_TEXT = 300;
 const MAX_OUT = 6000;
@@ -20,8 +19,10 @@ export async function enableChat(db: D1Like, chat: string, _by: string, _now: nu
     return !!r && r.enabled === 0;
 }
 
-/** Pose l'opt-out et efface l'historique du chat ; toujours true. */
-// Un opt-out posé sous un jid @lid ne couvre pas le jid numéro de la même personne (et inversement).
+/**
+ * Pose l'opt-out et efface l'historique du chat ; toujours true.
+ * Un opt-out posé sous un jid @lid ne couvre pas le jid numéro de la même personne (et inversement).
+ */
 export async function disableChat(db: D1Like, chat: string, now: number): Promise<boolean> {
     // Drapeau d'abord : un recordHistory concurrent est alors rejeté et ne peut pas réinsérer après l'opt-out.
     await db.prepare(
@@ -31,10 +32,10 @@ export async function disableChat(db: D1Like, chat: string, now: number): Promis
     return true;
 }
 
-export async function chatStatus(db: D1Like, chat: string, now: number): Promise<{ enabled: boolean; count: number; since: number | null }> {
+export async function chatStatus(db: D1Like, chat: string): Promise<{ enabled: boolean; count: number; since: number | null }> {
     const off = await db.prepare("SELECT 1 AS x FROM wa_chat_history WHERE chat_jid=? AND enabled=0").bind(chat).first();
     if (off) return { enabled: false, count: 0, since: null };
-    const n = await db.prepare("SELECT COUNT(*) AS n, MIN(ts) AS since FROM wa_history WHERE chat_jid=? AND ts>=?").bind(chat, now - 30 * DAY).first<{ n: number; since: number | null }>();
+    const n = await db.prepare("SELECT COUNT(*) AS n, MIN(ts) AS since FROM wa_history WHERE chat_jid=?").bind(chat).first<{ n: number; since: number | null }>();
     return { enabled: true, count: n?.n ?? 0, since: n?.since ?? null };
 }
 
@@ -50,7 +51,6 @@ export async function recordHistory(
     const text = m.text.trim().slice(0, MAX_TEXT);
     if (!text) return false;
     const ts = m.ts > now + FUTURE_SLACK ? now : m.ts;
-    if (ts < now - 30 * DAY) return false;
     const r = await db.prepare(
         `INSERT OR IGNORE INTO wa_history(chat_jid, wa_id, phone, sender_name, text, ts, created_at)
          SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM wa_chat_history WHERE chat_jid=? AND enabled=0)
@@ -80,8 +80,8 @@ const cap = (n: number, max: number) => Math.min(max, Math.max(1, Math.floor(n) 
 
 export async function recentHistory(db: D1Like, chat: string, limit: number, now: number): Promise<string> {
     const rows = (await db.prepare(
-        "SELECT sender_name, text, ts FROM wa_history WHERE chat_jid=? AND ts>=? AND ts<=? ORDER BY ts DESC, id DESC LIMIT ?"
-    ).bind(chat, now - 30 * DAY, now + FUTURE_SLACK, cap(limit, 100)).all<Row>()).results;
+        "SELECT sender_name, text, ts FROM wa_history WHERE chat_jid=? AND ts<=? ORDER BY ts DESC, id DESC LIMIT ?"
+    ).bind(chat, now + FUTURE_SLACK, cap(limit, 100)).all<Row>()).results;
     return format(rows);
 }
 
@@ -98,24 +98,20 @@ export async function searchHistory(
     const rows = (await db.prepare(
         `SELECT sender_name, text, ts FROM wa_history
          WHERE chat_jid=? AND text LIKE ? ESCAPE '\\' AND ts>=? AND ts<=? ORDER BY ts DESC, id DESC LIMIT ?`
-    ).bind(chat, like, Math.max(q.since ?? 0, now - 30 * DAY), q.until ?? now + FUTURE_SLACK, cap(q.limit, 50)).all<Row>()).results;
+    ).bind(chat, like, (q.since ?? 0), q.until ?? now + FUTURE_SLACK, cap(q.limit, 50)).all<Row>()).results;
     return format(rows);
 }
 
-export async function purgeHistory(db: D1Like, now: number, days = 30): Promise<void> {
-    await db.prepare("DELETE FROM wa_history WHERE ts<?").bind(now - days * DAY).run();
-}
-
 /** Comptes uniquement, jamais de texte. Un chat par ligne s'il a des messages ; les opt-out sont signalés (disabled). */
-export async function historySummary(db: D1Like, now: number): Promise<{ chat_jid: string; count: number; oldest: number | null; disabled: boolean }[]> {
+export async function historySummary(db: D1Like): Promise<{ chat_jid: string; count: number; oldest: number | null; disabled: boolean }[]> {
     const rows = (await db.prepare(
         `SELECT h.chat_jid AS chat_jid, COUNT(*) AS count, MIN(h.ts) AS oldest,
                 EXISTS (SELECT 1 FROM wa_chat_history c WHERE c.chat_jid=h.chat_jid AND c.enabled=0) AS disabled
-         FROM wa_history h WHERE h.ts>=? GROUP BY h.chat_jid
+         FROM wa_history h GROUP BY h.chat_jid
          UNION ALL
          SELECT c.chat_jid, 0, NULL, 1 FROM wa_chat_history c
-         WHERE c.enabled=0 AND NOT EXISTS (SELECT 1 FROM wa_history h WHERE h.chat_jid=c.chat_jid AND h.ts>=?)
+         WHERE c.enabled=0 AND NOT EXISTS (SELECT 1 FROM wa_history h WHERE h.chat_jid=c.chat_jid)
          ORDER BY chat_jid`
-    ).bind(now - 30 * DAY, now - 30 * DAY).all<{ chat_jid: string; count: number; oldest: number | null; disabled: number }>()).results;
+    ).all<{ chat_jid: string; count: number; oldest: number | null; disabled: number }>()).results;
     return rows.map(r => ({ ...r, disabled: !!r.disabled }));
 }

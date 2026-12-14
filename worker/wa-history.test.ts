@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fakeWaDb } from "./wa-test-utils";
 import {
     chatStatus, disableChat, disabledChats, enableChat, historySummary, parseHistoryCommand,
-    purgeHistory, recentHistory, recordHistory, searchHistory,
+    recentHistory, recordHistory, searchHistory,
 } from "./wa-history";
 
 const NOW = Date.UTC(2026, 11, 14, 10, 0);
@@ -38,7 +38,6 @@ describe("recordHistory", () => {
         expect((await db.prepare("SELECT text FROM wa_history WHERE wa_id='c'").first<any>()).text.length).toBe(2000);
         expect(await recordHistory(db, msg("d", "futur", NOW + 3_600_000), NOW)).toBe(true);
         expect((await db.prepare("SELECT ts FROM wa_history WHERE wa_id='d'").first<any>()).ts).toBe(NOW);
-        expect(await recordHistory(db, msg("e", "vieux", NOW - 31 * DAY), NOW)).toBe(false);
     });
 });
 
@@ -54,8 +53,8 @@ describe("opt-out", () => {
         expect(await recordHistory(db, msg("c", "tardif"), NOW)).toBe(false);
         expect(await count(db, G)).toBe(0);
         expect(await disabledChats(db)).toEqual([G]);
-        expect(await chatStatus(db, G, NOW)).toEqual({ enabled: false, count: 0, since: null });
-        expect((await chatStatus(db, "other@g.us", NOW)).enabled).toBe(true);
+        expect(await chatStatus(db, G)).toEqual({ enabled: false, count: 0, since: null });
+        expect((await chatStatus(db, "other@g.us")).enabled).toBe(true);
     });
     it("enableChat retire l'opt-out : retourne s'il existait, repart de zéro", async () => {
         const db = fakeWaDb();
@@ -65,29 +64,35 @@ describe("opt-out", () => {
         expect(await enableChat(db, G, "x", NOW + 10)).toBe(true);
         expect(await enableChat(db, G, "x", NOW + 20)).toBe(false);
         expect(await disabledChats(db)).toEqual([]);
-        const s = await chatStatus(db, G, NOW + 30);
+        const s = await chatStatus(db, G);
         expect(s).toEqual({ enabled: true, count: 0, since: null });
         expect(await recordHistory(db, msg("b", "neuf", NOW + 40), NOW + 50)).toBe(true);
-        expect((await chatStatus(db, G, NOW + 60)).count).toBe(1);
+        expect((await chatStatus(db, G)).count).toBe(1);
     });
     it("chatStatus: count et since", async () => {
         const db = fakeWaDb();
         await recordHistory(db, msg("a", "un", NOW - 5000), NOW);
         await recordHistory(db, msg("b", "deux", NOW - 1000), NOW);
-        expect(await chatStatus(db, G, NOW)).toEqual({ enabled: true, count: 2, since: NOW - 5000 });
+        expect(await chatStatus(db, G)).toEqual({ enabled: true, count: 2, since: NOW - 5000 });
     });
 });
 
-describe("borne de lecture 30 jours", () => {
-    it("une ligne de 31 jours est invisible partout mais purgeable", async () => {
+describe("conservation sans limite", () => {
+    it("un message de 400 jours est enregistré et lisible partout", async () => {
         const db = fakeWaDb();
-        await db.prepare("INSERT INTO wa_history(chat_jid, wa_id, phone, sender_name, text, ts, created_at) VALUES (?,?,?,?,?,?,?)")
-            .bind(G, "old", "1", "Vieux", "ancien secret", NOW - 31 * DAY, NOW - 31 * DAY).run();
-        expect(await recentHistory(db, G, 10, NOW)).toBe("");
-        expect(await searchHistory(db, G, { query: "secret", since: 0, limit: 10 }, NOW)).toBe("");
-        expect((await chatStatus(db, G, NOW)).count).toBe(0);
-        expect(await historySummary(db, NOW)).toEqual([]);
-        await purgeHistory(db, NOW);
+        expect(await recordHistory(db, msg("old", "ancien secret", NOW - 400 * DAY), NOW)).toBe(true);
+        expect(await recentHistory(db, G, 10, NOW)).toContain("ancien secret");
+        expect(await searchHistory(db, G, { query: "secret", limit: 10 }, NOW)).toContain("ancien secret");
+        expect(await chatStatus(db, G)).toEqual({ enabled: true, count: 1, since: NOW - 400 * DAY });
+        expect(await historySummary(db)).toEqual([{ chat_jid: G, count: 1, oldest: NOW - 400 * DAY, disabled: false }]);
+    });
+    it("plus de purge : aucun export purgeHistory", async () => {
+        expect("purgeHistory" in (await import("./wa-history"))).toBe(false);
+    });
+    it("historique off reste le seul moyen d'effacer", async () => {
+        const db = fakeWaDb();
+        await recordHistory(db, msg("old", "ancien", NOW - 400 * DAY), NOW);
+        await disableChat(db, G, NOW);
         expect(await count(db, G)).toBe(0);
     });
 });
@@ -153,19 +158,12 @@ describe("recentHistory", () => {
     });
 });
 
-describe("purge / summary", () => {
-    it("purge ts < now-30j", async () => {
-        const db = fakeWaDb();
-        await db.prepare("INSERT INTO wa_history(chat_jid, wa_id, text, ts, created_at) VALUES (?, 'old', 't', ?, 0), (?, 'new', 't', ?, 0)")
-            .bind(G, NOW - 31 * DAY, G, NOW - 29 * DAY).run();
-        await purgeHistory(db, NOW);
-        expect((await db.prepare("SELECT wa_id FROM wa_history").all<any>()).results.map(r => r.wa_id)).toEqual(["new"]);
-    });
+describe("summary", () => {
     it("historySummary sans texte, avec indicateur disabled", async () => {
         const db = fakeWaDb();
         await recordHistory(db, msg("a", "secret", NOW - 5000), NOW);
         await disableChat(db, "off@g.us", NOW);
-        const s = await historySummary(db, NOW);
+        const s = await historySummary(db);
         expect(s).toEqual([
             { chat_jid: G, count: 1, oldest: NOW - 5000, disabled: false },
             { chat_jid: "off@g.us", count: 0, oldest: null, disabled: true },

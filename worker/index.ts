@@ -69,7 +69,6 @@ import { handleWaAgentRequest } from './wa-agent';
 import { handleWaAdminRequest } from './wa-admin';
 import { handlePmAdminRequest } from './pm-admin';
 import { purgeInbox } from './wa-store';
-import { purgeHistory } from './wa-history';
 import { sendDueReminders } from './pm-reminders';
 import { expireOld } from './jarvis-actions';
 import { keepWaAgentAlive } from './wa-container';
@@ -182,11 +181,6 @@ export default {
         if (env.DB) await purgeInbox(env.DB, Date.now());
       } catch (e) {
         console.error('[cron] wa inbox purge failed', e);
-      }
-      try {
-        if (env.DB) await purgeHistory(env.DB, Date.now());
-      } catch (e) {
-        console.error('[cron] wa history purge failed', e);
       }
     }
     try {

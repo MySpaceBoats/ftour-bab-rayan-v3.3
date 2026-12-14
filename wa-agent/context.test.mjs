@@ -173,7 +173,7 @@ test('hey jarvis: group -> inbox; fromMe outside memory -> inbox, in sent -> ign
   assert.equal(classifyMessage({ type: 'notify', m: msg({ text: 'salut' }), ownJid: OWN, sent: createSentMemory() }).action, 'buffer');
 });
 
-// ---- historyEntry : messages des conversations activées ----
+// ---- historyEntry : messages des conversations non désactivées ----
 import { historyEntry } from './context.mjs';
 
 const HC = new Set();
@@ -183,7 +183,7 @@ test('historyEntry: chat disabled -> null; other disabled chat or empty pre-filt
   assert.equal(he({ hc: new Set(['other@g.us']) }).chat, G);
   assert.equal(he({ hc: new Set() }).chat, G);
 });
-test('historyEntry: enabled group, untagged and tagged -> entry, from = participantAlt', () => {
+test('historyEntry: non-disabled group, untagged and tagged -> entry, from = participantAlt', () => {
   const key = { participantAlt: '212622222222@s.whatsapp.net', participant: '99@lid' };
   assert.deepEqual(he({ key, text: 'salut' }), { id: 'A1', chat: G, from: '212622222222@s.whatsapp.net', name: '', text: 'salut', ts: he({ key, text: 'salut' }).ts });
   assert.equal(he({ key, text: '#mrjar go' }).text, '#mrjar go');
