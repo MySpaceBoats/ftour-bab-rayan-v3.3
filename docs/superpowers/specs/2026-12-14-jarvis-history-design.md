@@ -1,6 +1,6 @@
 # Jarvis — historique de conversation (design)
 
-Date : 2026-12-14. Statut : brouillon à approuver. Prérequis : phases 2-4 de Jarvis (déployées, version 1769ada0).
+Date : 2026-12-14. Statut : approuvé par le propriétaire le 2026-12-14 (portée : à partir de l'activation, pas d'import rétroactif). Prérequis : phases 2-4 de Jarvis (déployées, version 1769ada0).
 
 ## Intention
 
