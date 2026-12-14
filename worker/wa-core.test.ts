@@ -83,3 +83,12 @@ describe("parseConfirmation", () => {
         for (const t of ["oui mais attends", "ouiii", "non merci je veux autre chose", "", "salut", "oui 12 13", "oui 0", "ok non"]) expect(parseConfirmation(t)).toBeNull();
     });
 });
+
+describe("normalizePhone local marocain", () => {
+    it.each(["0664216938", "+212 664-216938", "212664216938"])("%s -> 212664216938", t => expect(normalizePhone(t)).toBe("212664216938"));
+    it("étranger/0033 inchangé, court vide", () => {
+        expect(normalizePhone("0033612345678")).toBe("0033612345678");
+        expect(normalizePhone("+33 6 12 34 56 78")).toBe("33612345678");
+        expect(normalizePhone("12345")).toBe("");
+    });
+});

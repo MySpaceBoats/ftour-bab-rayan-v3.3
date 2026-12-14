@@ -26,7 +26,9 @@ export function parseConfirmation(text: string): { verdict: "yes" | "no"; id?: n
 
 export function normalizePhone(input: string): string {
     const digits = input.split("@")[0].split(":")[0].replace(/\D/g, "");
-    return digits.length >= 8 ? digits : "";
+    if (digits.length < 8) return "";
+    // Numéro marocain saisi en local (06/07/05…) : indicatif pays ajouté.
+    return /^0[5-7]\d{8}$/.test(digits) ? "212" + digits.slice(1) : digits;
 }
 
 export function phoneFromJid(jid: string): string {
