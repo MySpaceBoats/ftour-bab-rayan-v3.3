@@ -3,10 +3,13 @@ import { readOnlySql } from "./superassistant-tools";
 
 // Accès lecture seule du propriétaire à la base D1. Module de sécurité : en cas de doute, on refuse.
 // Toute nouvelle table ou vue contenant des identifiants/secrets doit être ajoutée à cette liste.
+// Risques acceptés : t_payments.metadata, t_inventory_locations.metadata, t_volunteer_group_requests.file_base64, t_reservations.reference_code.
+// La règle « pas de * » n'est pas étanche (ex. `SELECT 1) JOIN t ON (1` atteint le * de l'enveloppe) : cleanRows est la 2e ligne de défense.
 export const PROTECTED_TABLES: readonly string[] = [
     "wa_state", "hub_login_tokens", "hub_sessions", "hub_account_tokens", "hub_credentials", "hub_auth_attempts",
     "t_reservation_payment_tokens", "t_qr_tokens", "t_feedback_campaign_recipients", "jarvis_actions",
     "t_payment_methods_config", "t_audit_logs", "pm_audit",
+    "wa_history", "wa_chat_history",
 ];
 const SENSITIVE = /password|token|secret|session|hash/i;
 const GUARD = new RegExp(`\\b(?:${PROTECTED_TABLES.join("|")})\\b|\\bsqlite_\\w+|\\bpragma_\\w+|\\w*(?:password|token|secret|session|hash)\\w*`, "i");
@@ -26,7 +29,7 @@ export function cleanRows(rows: Record<string, unknown>[]): Record<string, unkno
 }
 
 export async function queryDb(db: D1Like, sql: unknown): Promise<string> {
-    const { results } = await db.prepare(`SELECT * FROM (${guardSql(sql)}) LIMIT ${MAX_ROWS + 1}`).all<Record<string, unknown>>();
+    const { results } = await db.prepare(`SELECT * FROM (${guardSql(sql)}\n) LIMIT ${MAX_ROWS + 1}`).all<Record<string, unknown>>();
     let out = JSON.stringify(cleanRows(results.slice(0, MAX_ROWS)));
     if (results.length > MAX_ROWS) out += "\n… au moins 1 ligne de plus : agrège ou filtre";
     if (out.length <= MAX_CHARS) return out;

@@ -31,6 +31,8 @@ describe("queryDb", () => {
         "SELECT * FROM t_payment_methods_config",
         "SELECT id FROM t_audit_logs",
         "SELECT id FROM pm_audit",
+        "SELECT id FROM wa_history",
+        "SELECT id FROM wa_chat_history",
     ])("refuse %s", async sql => {
         await expect(queryDb(db, sql)).rejects.toThrow("protégée");
     });
@@ -70,6 +72,36 @@ describe("queryDb", () => {
     });
 });
 
+describe("enveloppe LIMIT", () => {
+    beforeEach(async () => {
+        await db.prepare("DELETE FROM t_volunteers").run();
+        await db.prepare("WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<501) INSERT INTO t_volunteers (id, name) SELECT i, 'n' FROM c").run();
+    });
+    it.each(["SELECT id FROM t_volunteers) --", "SELECT id FROM t_volunteers) LIMIT 100000 --"])("plafonne malgré %s", async sql => {
+        const seen: string[] = [];
+        const spy = { ...db, prepare: (q: string) => { seen.push(q); return db.prepare(q); } };
+        let out: string | undefined;
+        try { out = await queryDb(spy as typeof db, sql); } catch { /* refus sûr accepté */ }
+        if (out !== undefined) {
+            const [arr, note] = out.split("\n");
+            expect(JSON.parse(arr).length).toBeLessThanOrEqual(200);
+            expect(note).toContain("au moins 1 ligne de plus");
+        }
+        for (const q of seen) expect(q).toMatch(/\n\) LIMIT 201$/);
+    });
+    it("accepte un commentaire final légitime", async () => {
+        expect(JSON.parse(await queryDb(db, "SELECT 1 AS n --"))).toEqual([{ n: 1 }]);
+    });
+    it("tronque sans surrogate orphelin", async () => {
+        await db.prepare("DELETE FROM t_volunteers").run();
+        await db.prepare("INSERT INTO t_volunteers (id, name) VALUES (1, ?)").bind("a".repeat(5900) + "😀".repeat(40)).run();
+        for (let k = 0; k < 4; k++) {
+            const out = await queryDb(db, `SELECT substr(name, ${k + 1}) AS name FROM t_volunteers`);
+            expect(out).not.toMatch(/[\ud800-\udbff]\n/);
+        }
+    });
+});
+
 describe("dbSchema", () => {
     it("liste les tables autorisées seulement", async () => {
         const out = await dbSchema(db);
@@ -78,6 +110,8 @@ describe("dbSchema", () => {
         expect(out).not.toContain("jarvis_actions");
         expect(out).not.toContain("sqlite_");
         expect(out).not.toContain("pm_audit");
+        expect(out).not.toContain("wa_history");
+        expect(out).not.toContain("wa_chat_history");
         expect(out).not.toContain("_cf_");
     });
     it("masque les tables _cf_", async () => {
