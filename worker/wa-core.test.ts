@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import {
     dailyCap,
     hasTag,
@@ -101,5 +102,14 @@ describe("normalizePhone local marocain", () => {
         expect(normalizePhone("0033612345678")).toBe("0033612345678");
         expect(normalizePhone("+33 6 12 34 56 78")).toBe("33612345678");
         expect(normalizePhone("12345")).toBe("");
+    });
+});
+
+describe("TAG synchronisé worker / wa-agent", () => {
+    it("les deux regex littérales sont identiques", () => {
+        const lit = (p: string) => /TAG\s*=\s*(\/.*\/[a-z]*);/.exec(readFileSync(p, "utf8"))?.[1];
+        const a = lit("worker/wa-core.ts"), b = lit("wa-agent/context.mjs");
+        expect(a).toBeTruthy();
+        expect(a).toBe(b);
     });
 });

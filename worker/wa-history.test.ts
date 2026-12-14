@@ -47,7 +47,7 @@ describe("enable/disable", () => {
         const db = fakeWaDb();
         expect(await enableChat(db, G, "x", NOW)).toBe(true);
         expect(await enableChat(db, G, "x", NOW + 5000)).toBe(false);
-        expect((await chatStatus(db, G)).enabledAt).toBe(NOW);
+        expect((await chatStatus(db, G, NOW)).enabledAt).toBe(NOW);
     });
     it("disableChat supprime et isole", async () => {
         const db = fakeWaDb();
@@ -59,11 +59,37 @@ describe("enable/disable", () => {
         expect(await count(db, G)).toBe(0);
         expect(await count(db, "other@g.us")).toBe(1);
         expect(await enabledChats(db)).toEqual(["other@g.us"]);
-        expect((await chatStatus(db, G)).enabled).toBe(false);
+        expect((await chatStatus(db, G, NOW)).enabled).toBe(false);
         await enableChat(db, G, "x", NOW + 9000);
-        const s = await chatStatus(db, G);
+        const s = await chatStatus(db, G, NOW);
         expect(s.count).toBe(0);
         expect(s.enabledAt).toBe(NOW + 9000);
+    });
+});
+
+describe("borne de lecture 30 jours", () => {
+    it("une ligne de 31 jours est invisible partout mais purgeable", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "x", NOW);
+        await db.prepare("INSERT INTO wa_history(chat_jid, wa_id, phone, sender_name, text, ts, created_at) VALUES (?,?,?,?,?,?,?)")
+            .bind(G, "old", "1", "Vieux", "ancien secret", NOW - 31 * DAY, NOW - 31 * DAY).run();
+        expect(await recentHistory(db, G, 10, NOW)).toBe("");
+        expect(await searchHistory(db, G, { query: "secret", since: 0, limit: 10 }, NOW)).toBe("");
+        expect((await chatStatus(db, G, NOW)).count).toBe(0);
+        const sum = (await historySummary(db, NOW))[0];
+        expect(sum.count).toBe(0);
+        expect(sum.oldest).toBeNull();
+        await purgeHistory(db, NOW);
+        expect(await count(db, G)).toBe(0);
+    });
+});
+
+describe("disableChat résultat", () => {
+    it("true si activé, false sinon", async () => {
+        const db = fakeWaDb();
+        expect(await disableChat(db, G)).toBe(false);
+        await enableChat(db, G, "x", NOW);
+        expect(await disableChat(db, G)).toBe(true);
     });
 });
 
@@ -153,7 +179,7 @@ describe("purge / summary", () => {
         const db = fakeWaDb();
         await enableChat(db, G, "x", NOW);
         await recordHistory(db, msg("a", "secret", NOW - 5000), NOW);
-        const s = await historySummary(db);
+        const s = await historySummary(db, NOW);
         expect(s).toEqual([{ chat_jid: G, enabled_at: NOW, count: 1, oldest: NOW - 5000 }]);
         expect(s[0]).not.toHaveProperty("text");
     });

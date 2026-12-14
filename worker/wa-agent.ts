@@ -130,9 +130,9 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
                 let text: string;
                 if (actor.level !== "admin") text = "Lecture seule : l'historique est réservé au propriétaire.";
                 else if (hc === "on") text = (await enableChat(db, m.group, actor.phone, now)) ? "Historique activé pour cette conversation (30 jours)." : "Historique déjà activé.";
-                else if (hc === "off") { await disableChat(db, m.group); text = "Historique désactivé et effacé."; }
+                else if (hc === "off") text = (await disableChat(db, m.group)) ? "Historique désactivé et effacé." : "Historique : non activé ici.";
                 else {
-                    const st = await chatStatus(db, m.group);
+                    const st = await chatStatus(db, m.group, now);
                     text = st.enabled ? `Historique : activé, ${st.count} messages, depuis le ${dayMonth(st.enabledAt!)}.` : "Historique : non activé.";
                 }
                 if (actor.level !== "admin" && await db.prepare("SELECT 1 AS x FROM wa_outbox WHERE group_jid=? AND text=? AND created_at > ? LIMIT 1").bind(m.group, text, now - 60_000).first()) return;
@@ -206,7 +206,8 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
             if (hasTag(body.text) && parseHistoryCommand(stripTag(body.text)) !== null) return json({ result: "ignored" });
             const phone = phoneFromJid(str(body.from) ? body.from : "");
             const member = phone ? await store.memberByPhone(db, phone) : null;
-            const name = member?.name ?? (str(body.name) && body.name.trim() ? body.name.trim().slice(0, 80) : phone);
+            // Non-membre : préfixe "~" pour qu'un tiers ne puisse pas se faire passer pour un membre.
+            const name = member?.name ?? "~" + ((str(body.name) && body.name.trim() ? body.name.trim().slice(0, 80) : phone) || "inconnu");
             const ts = Number.isFinite(body.ts) ? body.ts : now;
             return json({ result: (await recordHistory(db, { id: body.id, chat: body.chat, phone, name, text: body.text, ts }, now)) ? "stored" : "ignored" });
         }

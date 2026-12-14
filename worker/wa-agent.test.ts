@@ -613,6 +613,25 @@ describe("historique", () => {
         expect(await enabledChats(d)).toEqual([]);
     });
 
+    it("off on a never-enabled chat says so; off from another jid leaves rows and says so", async () => {
+        await handleInbound(d, msg({ id: "o1", text: "#mrjar historique off" }), NOW);
+        expect((await queued())[0]).toBe("Historique : non activé ici.");
+        await enableChat(d, "99999@lid", "x", NOW);
+        await d.prepare("INSERT INTO wa_history(chat_jid, wa_id, phone, sender_name, text, ts, created_at) VALUES (?,?,?,?,?,?,?)").bind("99999@lid", "z1", "1", "n", "t", NOW, NOW).run();
+        await handleInbound(d, msg({ id: "o2", text: "#mrjar historique off" }), NOW + 120_000);
+        expect((await queued())[1]).toBe("Historique : non activé ici.");
+        expect(await histCount()).toBe(1);
+    });
+
+    it("non-member sender is stored with a ~ prefix", async () => {
+        await enableChat(d, G, "x", NOW);
+        await hist({ id: "n1", chat: G, from: "212699999999@s.whatsapp.net", name: "Reda", text: "a", ts: Date.now() });
+        await hist({ id: "n2", chat: G, from: "212699999999@s.whatsapp.net", text: "b", ts: Date.now() });
+        await hist({ id: "n3", chat: G, from: "", text: "c", ts: Date.now() });
+        const r = (await d.prepare("SELECT sender_name FROM wa_history ORDER BY wa_id").all<{ sender_name: string }>()).results;
+        expect(r.map(x => x.sender_name)).toEqual(["~Reda", "~212699999999", "~inconnu"]);
+    });
+
     it("command text is never stored", async () => {
         await enableChat(d, G, "x", NOW);
         await handleInbound(d, msg({ id: "h1", text: "#mrjar historique statut" }), NOW);
@@ -642,7 +661,7 @@ describe("historique", () => {
         expect(await (await hist({ id: "w2", chat: G, from: "212699999999@s.whatsapp.net", name: "Inconnu", text: "yo", ts: Date.now() })).json()).toEqual({ result: "stored" });
         expect(await (await hist({ id: "w3", chat: G, from: OK, text: "#mrjar salut", ts: Date.now() })).json()).toEqual({ result: "stored" });
         const names = (await d.prepare("SELECT wa_id, sender_name FROM wa_history ORDER BY wa_id").all<{ wa_id: string; sender_name: string }>()).results;
-        expect(names.map(r => r.sender_name)).toEqual(["Reda", "Inconnu", "Reda"]);
+        expect(names.map(r => r.sender_name)).toEqual(["Reda", "~Inconnu", "Reda"]);
         expect((await hist({ id: "w4", chat: G, from: OK })).status).toBe(400);
         await handleInbound(d, msg({ id: "o1", text: "#mrjar historique off" }), NOW);
         expect(await (await hist({ id: "w5", chat: G, from: OK, text: "tardif" })).json()).toEqual({ result: "ignored" });

@@ -77,7 +77,7 @@ function buildTools(db: D1Like, actor: Actor, now: number, chat?: string): Tool[
     // Le chat est lié côté serveur (jamais un paramètre du modèle) : lecture limitée à la conversation courante.
     const OFF = "Historique non activé ici.";
     const hist = async (read: () => Promise<string>) => ((await read()) || "Aucun message trouvé.");
-    const enabled = async () => !!chat && (await chatStatus(db, chat)).enabled;
+    const enabled = async () => !!chat && (await chatStatus(db, chat, now)).enabled;
     return [
         { name: "note_add", description: "Ajoute une note au projet.", parameters: obj({ text: str("texte de la note") }, ["text"]),
             run: async a => ({ id: await addNote(db, a.text, who, now) }) },

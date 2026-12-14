@@ -2,7 +2,7 @@
 import type { D1Like } from "./gallery-d1";
 import type { Tool } from "./superassistant-tools";
 import { runAgent, type Provider } from "./agent-loop";
-import { jarvisTools, type Actor } from "./jarvis-tools";
+import { jarvisTools, READ_ONLY_TOOLS, type Actor } from "./jarvis-tools";
 import { stripTag } from "./wa-core";
 import { formatCasablanca } from "./pm-time";
 
@@ -27,9 +27,12 @@ ${a.level === "admin"
 /** Plafond partagé : au plus MAX_CALLS appels d'outils par commande, quel que soit le nombre de tours. */
 function limited(tools: Tool[]): Tool[] {
     let used = 0;
+    let tainted = false; // lecture de l'historique (contenu tiers) : plus aucune écriture pour cette commande
     return tools.map(t => ({ ...t, run: async (args: Record<string, any>) => {
         if (used >= MAX_CALLS) throw new Error(`Limite de ${MAX_CALLS} appels d'outils atteinte pour cette commande.`);
+        if (tainted && !READ_ONLY_TOOLS.includes(t.name)) throw new Error("Écriture refusée après lecture de l'historique : refaites la demande sans lire l'historique.");
         used++;
+        if (t.name.startsWith("history_")) tainted = true;
         return t.run(args);
     } }));
 }

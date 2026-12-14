@@ -43,8 +43,10 @@ async function pushState(patch = {}) {
 }
 
 // Remplace la liste ; en cas d'erreur on garde l'ancienne (le Worker reste l'autorité). Aucun texte de message n'est loggé.
+let historyOkAt = Date.now();
 async function refreshHistoryChats() {
-  try { historyChats = new Set((await call('/history-chats', 'GET')).chats ?? []); } catch (e) { console.error('history-chats :', e.message); }
+  try { historyChats = new Set((await call('/history-chats', 'GET')).chats ?? []); historyOkAt = Date.now(); }
+  catch (e) { console.error('history-chats :', e.message); if (Date.now() - historyOkAt > 60_000) historyChats = new Set(); } // échec fermé
 }
 
 // ---- Session ----

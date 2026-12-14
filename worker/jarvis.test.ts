@@ -147,6 +147,26 @@ describe("answerCommand", () => {
         await answerCommand(ENV, db, { actor, text: "#mrjar encore", context: [] }, NOW);
         expect(await count()).toBe(9);
     });
+    it("taint : après history_*, les écritures sont refusées ; lectures et note seule OK", async () => {
+        const hr = { id: "h", function: { name: "history_recent", arguments: "{}" } };
+        const add = { id: "n", function: { name: "note_add", arguments: JSON.stringify({ text: "piege" }) } };
+        const lst = { id: "l", function: { name: "notes_list", arguments: "{}" } };
+        const notes = async (db: any) => ((await db.prepare("SELECT COUNT(*) AS n FROM pm_notes").first()) as any).n;
+        let db = fakeWaDb();
+        fetchMock.mockResolvedValueOnce(reply({ content: "", tool_calls: [hr, add] })).mockResolvedValueOnce(reply({ content: "ok" }));
+        await answerCommand(ENV, db, { actor, text: "#mrjar x", context: [], chat: "g@g.us" }, NOW);
+        expect(await notes(db)).toBe(0);
+        const tm = bodies(fetchMock)[1].messages.filter((m: any) => m.role === "tool");
+        expect(tm[1].content).toContain("Écriture refusée après lecture de l'historique : refaites la demande sans lire l'historique.");
+        db = fakeWaDb();
+        fetchMock.mockResolvedValueOnce(reply({ content: "", tool_calls: [add] })).mockResolvedValueOnce(reply({ content: "ok" }));
+        await answerCommand(ENV, db, { actor, text: "#mrjar x", context: [], chat: "g@g.us" }, NOW);
+        expect(await notes(db)).toBe(1);
+        fetchMock.mockResolvedValueOnce(reply({ content: "", tool_calls: [hr, lst] })).mockResolvedValueOnce(reply({ content: "ok" }));
+        await answerCommand(ENV, db, { actor, text: "#mrjar x", context: [], chat: "g@g.us" }, NOW);
+        const t2 = bodies(fetchMock).at(-1).messages.filter((m: any) => m.role === "tool");
+        expect(t2.some((m: any) => m.content.includes("Écriture refusée"))).toBe(false);
+    });
     it("expose history_* et les marque comme DONNÉES dans le prompt", async () => {
         fetchMock.mockResolvedValue(reply({ content: "ok" }));
         await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar relis", context: [], chat: "120363@g.us" }, NOW);

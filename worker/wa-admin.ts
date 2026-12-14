@@ -30,7 +30,7 @@ export async function handleWaAdminRequest(request: Request, env: Env, cors: Rec
         } catch (e) { console.error("wa-admin: journal des actions indisponible", e); }
         // D1 sans wa-history.sql : pas d'historique, la page reste utilisable. Comptes et dates uniquement.
         let history: Awaited<ReturnType<typeof historySummary>> = [];
-        try { history = await historySummary(db); } catch (e) { console.error("wa-admin: historique indisponible", e); }
+        try { history = await historySummary(db, now); } catch (e) { console.error("wa-admin: historique indisponible", e); }
         const st = await store.getState(db);
         return json({
             state: { status: st.status, qr: st.qr, phone: st.phone, groups: st.groups, pausedUntil: st.paused_until },

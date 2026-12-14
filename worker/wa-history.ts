@@ -20,16 +20,19 @@ export async function enableChat(db: D1Like, chat: string, by: string, now: numb
     return !!r;
 }
 
-export async function disableChat(db: D1Like, chat: string): Promise<void> {
+/** true si le chat était activé (sinon rien n'a été désactivé). */
+export async function disableChat(db: D1Like, chat: string): Promise<boolean> {
+    const existed = !!(await db.prepare("SELECT 1 AS x FROM wa_chat_history WHERE chat_jid=?").bind(chat).first());
     // Drapeau d'abord : un recordHistory concurrent est alors rejeté et ne peut pas réinsérer après l'opt-out.
     await db.prepare("DELETE FROM wa_chat_history WHERE chat_jid=?").bind(chat).run();
     await db.prepare("DELETE FROM wa_history WHERE chat_jid=?").bind(chat).run();
+    return existed;
 }
 
-export async function chatStatus(db: D1Like, chat: string): Promise<{ enabled: boolean; count: number; enabledAt: number | null }> {
+export async function chatStatus(db: D1Like, chat: string, now: number): Promise<{ enabled: boolean; count: number; enabledAt: number | null }> {
     const c = await db.prepare("SELECT enabled_at FROM wa_chat_history WHERE chat_jid=? AND enabled=1").bind(chat).first<{ enabled_at: number }>();
     if (!c) return { enabled: false, count: 0, enabledAt: null };
-    const n = await db.prepare("SELECT COUNT(*) AS n FROM wa_history WHERE chat_jid=?").bind(chat).first<{ n: number }>();
+    const n = await db.prepare("SELECT COUNT(*) AS n FROM wa_history WHERE chat_jid=? AND ts>=?").bind(chat, now - 30 * DAY).first<{ n: number }>();
     return { enabled: true, count: n?.n ?? 0, enabledAt: c.enabled_at };
 }
 
@@ -75,8 +78,8 @@ const cap = (n: number, max: number) => Math.min(max, Math.max(1, Math.floor(n) 
 
 export async function recentHistory(db: D1Like, chat: string, limit: number, now: number): Promise<string> {
     const rows = (await db.prepare(
-        "SELECT sender_name, text, ts FROM wa_history WHERE chat_jid=? AND ts<=? ORDER BY ts DESC, id DESC LIMIT ?"
-    ).bind(chat, now + FUTURE_SLACK, cap(limit, 100)).all<Row>()).results;
+        "SELECT sender_name, text, ts FROM wa_history WHERE chat_jid=? AND ts>=? AND ts<=? ORDER BY ts DESC, id DESC LIMIT ?"
+    ).bind(chat, now - 30 * DAY, now + FUTURE_SLACK, cap(limit, 100)).all<Row>()).results;
     return format(rows);
 }
 
@@ -93,7 +96,7 @@ export async function searchHistory(
     const rows = (await db.prepare(
         `SELECT sender_name, text, ts FROM wa_history
          WHERE chat_jid=? AND text LIKE ? ESCAPE '\\' AND ts>=? AND ts<=? ORDER BY ts DESC, id DESC LIMIT ?`
-    ).bind(chat, like, q.since ?? 0, q.until ?? now + FUTURE_SLACK, cap(q.limit, 50)).all<Row>()).results;
+    ).bind(chat, like, Math.max(q.since ?? 0, now - 30 * DAY), q.until ?? now + FUTURE_SLACK, cap(q.limit, 50)).all<Row>()).results;
     return format(rows);
 }
 
@@ -102,10 +105,10 @@ export async function purgeHistory(db: D1Like, now: number, days = 30): Promise<
 }
 
 /** Comptes uniquement, jamais de texte. */
-export async function historySummary(db: D1Like): Promise<{ chat_jid: string; enabled_at: number; count: number; oldest: number | null }[]> {
+export async function historySummary(db: D1Like, now: number): Promise<{ chat_jid: string; enabled_at: number; count: number; oldest: number | null }[]> {
     return (await db.prepare(
         `SELECT c.chat_jid AS chat_jid, c.enabled_at AS enabled_at, COUNT(h.id) AS count, MIN(h.ts) AS oldest
-         FROM wa_chat_history c LEFT JOIN wa_history h ON h.chat_jid=c.chat_jid
+         FROM wa_chat_history c LEFT JOIN wa_history h ON h.chat_jid=c.chat_jid AND h.ts>=?
          WHERE c.enabled=1 GROUP BY c.chat_jid ORDER BY c.chat_jid`
-    ).all<{ chat_jid: string; enabled_at: number; count: number; oldest: number | null }>()).results;
+    ).bind(now - 30 * DAY).all<{ chat_jid: string; enabled_at: number; count: number; oldest: number | null }>()).results;
 }
