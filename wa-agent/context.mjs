@@ -78,12 +78,12 @@ export function classifyMessage({ type, m, ownJid, sent }) {
   return { action: 'inbox', payload: { id, group, from, text } };
 }
 
-// Historique : entrée à envoyer au Worker pour un chat activé (le Worker refiltre). Jamais pour un envoi de Jarvis ni hors 'notify'.
-export function historyEntry({ type, m, ownJid, sent, historyChats }) {
+// Historique par défaut : entrée à envoyer au Worker sauf chat en opt-out (pré-filtre ; le Worker tranche). Jamais pour un envoi de Jarvis ni hors 'notify'.
+export function historyEntry({ type, m, ownJid, sent, disabledChats }) {
   if (type !== 'notify') return null;
   const chat = m?.key?.remoteJid ?? '';
   const id = m?.key?.id;
-  if (!id || !historyChats.has(chat)) return null;
+  if (!id || disabledChats.has(chat)) return null;
   const text = m.message?.conversation ?? m.message?.extendedTextMessage?.text;
   if (!text) return null;
   const isGroup = chat.endsWith('@g.us');

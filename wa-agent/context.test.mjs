@@ -176,11 +176,12 @@ test('hey jarvis: group -> inbox; fromMe outside memory -> inbox, in sent -> ign
 // ---- historyEntry : messages des conversations activées ----
 import { historyEntry } from './context.mjs';
 
-const HC = new Set([G]);
-const he = (o = {}) => historyEntry({ type: 'notify', m: o.m ?? msg(o), ownJid: OWN, sent: o.sent ?? createSentMemory(), historyChats: o.hc ?? HC });
-test('historyEntry: chat not enabled -> null', () => {
-  assert.equal(he({ hc: new Set(['other@g.us']) }), null);
-  assert.equal(he({ hc: new Set() }), null);
+const HC = new Set();
+const he = (o = {}) => historyEntry({ type: 'notify', m: o.m ?? msg(o), ownJid: OWN, sent: o.sent ?? createSentMemory(), disabledChats: o.hc ?? HC });
+test('historyEntry: chat disabled -> null; other disabled chat or empty pre-filter -> entry', () => {
+  assert.equal(he({ hc: new Set([G]) }), null);
+  assert.equal(he({ hc: new Set(['other@g.us']) }).chat, G);
+  assert.equal(he({ hc: new Set() }).chat, G);
 });
 test('historyEntry: enabled group, untagged and tagged -> entry, from = participantAlt', () => {
   const key = { participantAlt: '212622222222@s.whatsapp.net', participant: '99@lid' };
@@ -196,13 +197,13 @@ test('historyEntry: fromMe outside sent -> from = ownJid; in sent (id or text) -
   assert.equal(he({ key: { fromMe: true }, text: 'moi', sent: s2 }), null);
 });
 test('historyEntry: type append, no id, no text -> null', () => {
-  assert.equal(historyEntry({ type: 'append', m: msg(), ownJid: OWN, sent: createSentMemory(), historyChats: HC }), null);
+  assert.equal(historyEntry({ type: 'append', m: msg(), ownJid: OWN, sent: createSentMemory(), disabledChats: HC }), null);
   assert.equal(he({ key: { id: undefined } }), null);
   assert.equal(he({ m: { key: { remoteJid: G, id: 'A1' }, message: { imageMessage: {} } } }), null);
 });
 test('historyEntry: private @lid with remoteJidAlt -> chat is the @lid jid; without -> null', () => {
   const LID = '555@lid';
-  const hc = new Set([LID]);
+  const hc = new Set(['other@lid']);
   const r = he({ hc, key: { remoteJid: LID, remoteJidAlt: '212633333333@s.whatsapp.net' }, text: 'yo' });
   assert.equal(r.chat, LID); assert.equal(r.from, '212633333333@s.whatsapp.net');
   assert.equal(he({ hc, key: { remoteJid: LID }, text: 'yo' }), null);

@@ -23,7 +23,7 @@ let state = { status: 'starting', qr: null, phone: null, groups: undefined };
 let loggedOut = false;
 const buffers = new Map(); // contexte par groupe, en mémoire seulement
 const sent = createSentMemory(); // envois récents de Jarvis (anti-boucle fromMe)
-let historyChats = new Set(); // conversations dont l'historique est activé (autorité : le Worker)
+let disabledChats = new Set(); // pré-filtre : conversations en opt-out (autorité : le Worker)
 
 async function call(path, method = 'POST', body) {
   const res = await fetch(`${API}/api/wa-agent${path}`, {
@@ -45,8 +45,8 @@ async function pushState(patch = {}) {
 // Remplace la liste ; en cas d'erreur on garde l'ancienne (le Worker reste l'autorité). Aucun texte de message n'est loggé.
 let historyOkAt = Date.now();
 async function refreshHistoryChats() {
-  try { historyChats = new Set((await call('/history-chats', 'GET')).chats ?? []); historyOkAt = Date.now(); }
-  catch (e) { console.error('history-chats :', e.message); if (Date.now() - historyOkAt > 60_000) historyChats = new Set(); } // échec fermé
+  try { disabledChats = new Set((await call('/history-chats', 'GET')).disabled ?? []); historyOkAt = Date.now(); }
+  catch (e) { console.error('history-chats :', e.message); if (Date.now() - historyOkAt > 60_000) disabledChats = new Set(); } // échec : après 60 s on vide le pré-filtre et on poste, le Worker tranche
 }
 
 // ---- Session ----
@@ -102,7 +102,7 @@ async function connect() {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     const ownJid = normalizeOwnJid(sock.user?.id);
     for (const m of messages) {
-      const h = historyEntry({ type, m, ownJid, sent, historyChats });
+      const h = historyEntry({ type, m, ownJid, sent, disabledChats });
       if (h) { try { await call('/history', 'POST', h); } catch (e) { console.error('history :', e.message); } } // perte acceptée, pas de file
       const r = classifyMessage({ type, m, ownJid, sent });
       if (r.action === 'buffer') pushContext(buffers, r.group, r.text);

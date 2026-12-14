@@ -233,11 +233,11 @@ describe("outils d'historique", () => {
         expect(await mk(db, G).run({})).toBe("Historique désactivé pour cette conversation.");
         expect(await search(db, G).run({ query: "dattes" })).toBe("Historique désactivé pour cette conversation.");
     });
-    it("sans chat : refus", async () => {
+    it("sans chat : message distinct", async () => {
         const db = fakeWaDb();
         await rec(db, "a", G, "dattes");
-        expect(await mk(db).run({})).toBe("Historique désactivé pour cette conversation.");
-        expect(await search(db).run({ query: "dattes" })).toBe("Historique désactivé pour cette conversation.");
+        expect(await mk(db).run({})).toBe("Aucune conversation précisée : l'historique n'est lisible que depuis une conversation WhatsApp.");
+        expect(await search(db).run({ query: "dattes" })).toBe("Aucune conversation précisée : l'historique n'est lisible que depuis une conversation WhatsApp.");
     });
     it("limité au chat courant, format [date] Nom: texte, paramètre chat ignoré", async () => {
         const db = fakeWaDb();

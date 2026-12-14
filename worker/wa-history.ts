@@ -21,6 +21,7 @@ export async function enableChat(db: D1Like, chat: string, _by: string, _now: nu
 }
 
 /** Pose l'opt-out et efface l'historique du chat ; toujours true. */
+// Un opt-out posé sous un jid @lid ne couvre pas le jid numéro de la même personne (et inversement).
 export async function disableChat(db: D1Like, chat: string, now: number): Promise<boolean> {
     // Drapeau d'abord : un recordHistory concurrent est alors rejeté et ne peut pas réinsérer après l'opt-out.
     await db.prepare(
