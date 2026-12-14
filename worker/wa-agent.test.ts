@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { D1Like } from "./gallery-d1";
 import { fakeWaDb } from "./wa-test-utils";
 import * as s from "./wa-store";
@@ -40,6 +40,31 @@ describe("handleInbound", () => {
     });
 });
 
+describe("handleInbound processing", () => {
+    it("defers the answer to waitUntil and enqueues it", async () => {
+        const answer = vi.fn(async () => "Réponse simulée");
+        let p: Promise<unknown> | undefined;
+        expect(await handleInbound(d, msg(), NOW, answer, q => { p = q; })).toBe("replied");
+        expect(p).toBeInstanceOf(Promise);
+        await p;
+        expect(await queued()).toEqual(["Réponse simulée"]);
+        expect(answer).toHaveBeenCalledWith({ actor: { phone: "212612345678", name: "Reda", level: "admin" }, text: "#mrjar salut", context: [] });
+    });
+
+    it("does not call answer for unknown numbers", async () => {
+        const answer = vi.fn(async () => "x");
+        expect(await handleInbound(d, msg({ from: "212699999999@s.whatsapp.net" }), NOW, answer)).toBe("refused");
+        expect(answer).not.toHaveBeenCalled();
+    });
+
+    it("enqueues a failure message when answer throws", async () => {
+        let p: Promise<unknown> | undefined;
+        await handleInbound(d, msg(), NOW, async () => { throw new Error("boom"); }, q => { p = q; });
+        await expect(p).resolves.toBeUndefined();
+        expect(await queued()).toEqual(["Je n'ai pas pu traiter cette demande."]);
+    });
+});
+
 describe("handleWaAgentRequest", () => {
     const KEY = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
     const env = (): WaEnv => ({ DB: d, WA_AGENT_SECRET: "sek", WA_SESSION_KEY: KEY });
@@ -63,6 +88,22 @@ describe("handleWaAgentRequest", () => {
         const r = (await handleWaAgentRequest(req("/inbox", "POST", { id: "z1", group: G, from: OK, text: "#mrjar hi" }), env(), {}))!;
         expect(r.status).toBe(200);
         expect(await r.json()).toEqual({ result: "replied" });
+    });
+
+    it("bounds /inbox context to 10 strings of 500 chars", async () => {
+        const answer = vi.fn(async () => "ok");
+        const ctx = Array.from({ length: 100 }, (_, i) => (i % 2 ? "y".repeat(900) : i as any));
+        await handleWaAgentRequest(req("/inbox", "POST", { id: "c1", group: G, from: OK, text: "#mrjar hi", context: ctx }), env(), {}, undefined, answer);
+        const got = (answer.mock.calls[0] as any)[0].context as string[];
+        expect(got.length).toBeLessThanOrEqual(10);
+        expect(got.every(x => typeof x === "string" && x.length <= 500)).toBe(true);
+    });
+
+    it("ignores a non-array context without error", async () => {
+        const answer = vi.fn(async () => "ok");
+        const r = (await handleWaAgentRequest(req("/inbox", "POST", { id: "c2", group: G, from: OK, text: "#mrjar hi", context: "x" }), env(), {}, undefined, answer))!;
+        expect(r.status).toBe(200);
+        expect((answer.mock.calls[0] as any)[0].context).toEqual([]);
     });
 
     it("POST /claim returns typing time", async () => {

@@ -233,7 +233,7 @@ export default {
 
     const superAssistant = await handleSuperAssistantRequest(request, env, baseCorsHeaders);
     if (superAssistant) return superAssistant;
-    const waAgent = await handleWaAgentRequest(request, env, baseCorsHeaders);
+    const waAgent = await handleWaAgentRequest(request, env, baseCorsHeaders, p => ctx.waitUntil(p));
     if (waAgent) return waAgent;
     const waAdmin = await handleWaAdminRequest(request, env, baseCorsHeaders);
     if (waAdmin) return waAdmin;

@@ -1,9 +1,20 @@
 import type { D1Like } from "./gallery-d1";
 import { hasTag, openSession, phoneFromJid, sealSession, typingMs } from "./wa-core";
 import * as store from "./wa-store";
+import { answerCommand, type JarvisEnv } from "./jarvis";
+import type { Actor } from "./jarvis-tools";
 
-export type WaEnv = { DB?: D1Like; WA_AGENT_SECRET?: string; WA_SESSION_KEY?: string; WA_DAILY_MAX?: string };
-type Inbound = { id: string; group: string; from: string; text: string };
+export type WaEnv = { DB?: D1Like; WA_AGENT_SECRET?: string; WA_SESSION_KEY?: string; WA_DAILY_MAX?: string } & JarvisEnv;
+type Inbound = { id: string; group: string; from: string; text: string; context?: string[] };
+export type AnswerFn = (a: { actor: Actor; text: string; context: string[] }) => Promise<string>;
+type WaitUntil = (p: Promise<unknown>) => void;
+
+const FAILURE = "Je n'ai pas pu traiter cette demande.";
+
+function boundContext(v: unknown): string[] {
+    if (!Array.isArray(v)) return [];
+    return v.filter((x): x is string => typeof x === "string").slice(-10).map(x => x.slice(0, 500));
+}
 
 const REFUSAL = "Désolé, ce numéro n'est pas autorisé à me donner des ordres.";
 const REFUSAL_GAP = 10 * 60_000;
@@ -20,19 +31,29 @@ function normalizeGroups(list: unknown[]): { jid: string; name: string }[] {
     return out;
 }
 
-export async function handleInbound(db: D1Like, m: Inbound, now: number): Promise<"ignored" | "duplicate" | "refused" | "replied"> {
+export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?: AnswerFn, waitUntil?: WaitUntil): Promise<"ignored" | "duplicate" | "refused" | "replied"> {
     const group = await store.getGroup(db);
     if (!group || group.jid !== m.group || !hasTag(m.text)) return "ignored";
     const phone = phoneFromJid(m.from);
     const id = await store.recordInbox(db, { waId: m.id, groupJid: m.group, phone, text: m.text }, now);
     if (id === null) return "duplicate";
-    if (!phone || !(await store.memberByPhone(db, phone))) {
+    const member = phone ? await store.memberByPhone(db, phone) : null;
+    if (!phone || !member) {
         const recent = await db.prepare("SELECT 1 AS x FROM wa_outbox WHERE group_jid=? AND text=? AND created_at > ? LIMIT 1")
             .bind(m.group, REFUSAL, now - REFUSAL_GAP).first();
         if (!recent) await store.enqueue(db, m.group, REFUSAL, now);
         return "refused";
     }
-    await store.enqueue(db, m.group, "Présent.", now);
+    const actor: Actor = { phone: member.phone, name: member.name, level: member.level };
+    const run = (async () => {
+        try {
+            const reply = await (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context) });
+            await store.enqueue(db, m.group, reply, now);
+        } catch {
+            try { await store.enqueue(db, m.group, FAILURE, now); } catch { /* never throw out of waitUntil */ }
+        }
+    })();
+    if (waitUntil) waitUntil(run); else await run;
     return "replied";
 }
 
@@ -43,7 +64,7 @@ function safeEqual(a: string, b: string): boolean {
     return diff === 0;
 }
 
-export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: Record<string, string>): Promise<Response | null> {
+export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: Record<string, string>, waitUntil?: WaitUntil, answerOverride?: AnswerFn): Promise<Response | null> {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/wa-agent/")) return null;
     const route = url.pathname.slice("/api/wa-agent".length);
@@ -84,7 +105,8 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
         }
         if (route === "/inbox" && request.method === "POST") {
             if (![body.id, body.group, body.from, body.text].every(str)) return json({ error: "Champs invalides" }, 400);
-            return json({ result: await handleInbound(db, body, now) });
+            const answer: AnswerFn = answerOverride ?? (a => answerCommand(env, db, a, now));
+            return json({ result: await handleInbound(db, { id: body.id, group: body.group, from: body.from, text: body.text, context: boundContext(body.context) }, now, answer, waitUntil) });
         }
         if (route === "/claim" && request.method === "POST") {
             const rows = await store.claimOutbox(db, now, 5, Number(env.WA_DAILY_MAX) || 60);
