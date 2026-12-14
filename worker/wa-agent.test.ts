@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { D1Like } from "./gallery-d1";
 import { fakeWaDb } from "./wa-test-utils";
 import * as s from "./wa-store";
+import { proposeAction } from "./jarvis-actions";
 import { handleInbound, handleWaAgentRequest, type WaEnv } from "./wa-agent";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
@@ -164,5 +165,154 @@ describe("/state groups normalisation", () => {
             { DB: d, WA_AGENT_SECRET: "sek" }, {});
         expect(res!.status).toBe(200);
         expect((await s.getState(d)).groups).toEqual([{ jid: "1@g.us", name: "A" }, { jid: "2@g.us", name: "B" }]);
+    });
+});
+
+describe("confirmation oui/non", () => {
+    const SARA = { phone: "212611111111", level: "member" as const };
+    const OMAR = { phone: "212622222222", level: "member" as const };
+    const jid = (p: string) => p + "@s.whatsapp.net";
+    let n = 0;
+    const say = (from: string, text: string, now = NOW + 1000, env?: any, answer?: any) =>
+        handleInbound(d, { id: "c" + ++n, group: G, from: jid(from), text }, now, answer, undefined, env);
+    const cap = async (id: number) => ((await d.prepare("SELECT capacity FROM t_ramadan_days WHERE id=?").bind(id).first()) as any).capacity;
+    const status = async (id: number) => ((await d.prepare("SELECT status, result FROM jarvis_actions WHERE id=?").bind(id).first()) as any);
+    const propose = (author: { phone: string; level: "member" | "admin" }, now = NOW) =>
+        proposeAction(d, { kind: "day_set_capacity", payload: { day: 7, capacity: 250 }, summary: "Fixer la capacité du jour 12 à 250", author }, now);
+    const noModel = () => vi.fn(async () => "MODEL");
+
+    beforeEach(async () => {
+        await d.prepare("CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY, day_number INTEGER, capacity INTEGER, is_open INTEGER, updated_at TEXT)").run();
+        await d.prepare("INSERT INTO t_ramadan_days VALUES (7,12,100,1,NULL)").run();
+        await s.addMember(d, { phone: SARA.phone, name: "Sara", level: "member" });
+        await s.addMember(d, { phone: OMAR.phone, name: "Omar", level: "member" });
+    });
+
+    it("l'auteur confirme: exécuté une fois, Fait une seule fois, puis Aucune action en attente", async () => {
+        const id = await propose(SARA);
+        const answer = noModel(), fetchSpy = vi.fn();
+        vi.stubGlobal("fetch", fetchSpy);
+        try {
+            expect(await say(SARA.phone, "#mrjar oui", NOW + 1000, { DB: d }, answer)).toBe("replied");
+            expect(await cap(7)).toBe(250);
+            expect(await queued()).toEqual(["Fait : capacité fixée à 250"]);
+            expect(await status(id)).toMatchObject({ status: "done", result: "capacité fixée à 250" });
+            await say(SARA.phone, "#mrjar oui", NOW + 2000, { DB: d }, answer);
+            expect(await queued()).toEqual(["Fait : capacité fixée à 250", "Aucune action en attente."]);
+            expect(answer).not.toHaveBeenCalled();
+            expect(fetchSpy).not.toHaveBeenCalled();
+        } finally { vi.unstubAllGlobals(); }
+    });
+
+    it("sans id: cible l'action en attente la plus récente de l'expéditeur", async () => {
+        const a = await propose(SARA), b = await propose(SARA);
+        await say(SARA.phone, "#mrjar ok oui", NOW + 1000, { DB: d });
+        expect((await status(a)).status).toBe("pending");
+        expect((await status(b)).status).toBe("done");
+    });
+
+    it("un membre non auteur est refusé avec un id, l'action reste pending", async () => {
+        const id = await propose(SARA);
+        await say(OMAR.phone, `#mrjar oui ${id}`, NOW + 1000, { DB: d });
+        expect(await queued()).toEqual(["Seul l'auteur ou un admin peut confirmer."]);
+        expect((await status(id)).status).toBe("pending");
+        expect(await cap(7)).toBe(100);
+    });
+
+    it("un admin exécute l'action d'un autre", async () => {
+        const id = await propose(SARA);
+        await say("212612345678", `#mrjar OUI ${id}`, NOW + 1000, { DB: d });
+        expect(await queued()).toEqual(["Fait : capacité fixée à 250"]);
+        expect(await cap(7)).toBe(250);
+    });
+
+    it("oui tardif: message d'expiration, rien exécuté", async () => {
+        const id = await propose(SARA);
+        await say(SARA.phone, `#mrjar oui ${id}`, NOW + 11 * 60_000, { DB: d });
+        expect(await queued()).toEqual(["Cette action a expiré, redemande-la."]);
+        expect(await cap(7)).toBe(100);
+        expect((await status(id)).status).toBe("expired");
+    });
+
+    it("oui sans id tardif: aucune action en attente", async () => {
+        await propose(SARA);
+        await say(SARA.phone, "#mrjar oui", NOW + 11 * 60_000, { DB: d });
+        expect(await queued()).toEqual(["Aucune action en attente."]);
+    });
+
+    it("id inconnu: Aucune action en attente", async () => {
+        await say(SARA.phone, "#mrjar oui 999", NOW + 1000, { DB: d });
+        expect(await queued()).toEqual(["Aucune action en attente."]);
+    });
+
+    it("non annule; répété: Rien à annuler; non-auteur ne peut pas annuler", async () => {
+        const id = await propose(SARA);
+        await say(OMAR.phone, `#mrjar non ${id}`, NOW + 1000);
+        expect((await status(id)).status).toBe("pending");
+        await say(SARA.phone, "#mrjar non", NOW + 2000);
+        expect((await status(id)).status).toBe("cancelled");
+        await say(SARA.phone, "#mrjar annule", NOW + 3000);
+        const q = await queued();
+        expect(q.slice(-2)).toEqual(["Annulé.", "Rien à annuler."]);
+        expect(q[0]).toBe("Rien à annuler.");
+        expect(await cap(7)).toBe(100);
+    });
+
+    it("aucun appel au modèle (fetch) pendant oui/non; texte libre passe par le modèle", async () => {
+        await propose(SARA);
+        const fetchSpy = vi.fn(async () => new Response("{}", { status: 500 }));
+        vi.stubGlobal("fetch", fetchSpy);
+        try {
+            await handleInbound(d, { id: "k1", group: G, from: jid(SARA.phone), text: "#mrjar oui" }, NOW + 1000, undefined, undefined, { DB: d, OPENROUTER_API_KEY: "k" } as any);
+            await handleInbound(d, { id: "k2", group: G, from: jid(SARA.phone), text: "#mrjar non" }, NOW + 2000, undefined, undefined, { DB: d, OPENROUTER_API_KEY: "k" } as any);
+            expect(fetchSpy).not.toHaveBeenCalled();
+        } finally { vi.unstubAllGlobals(); }
+        const answer = noModel();
+        await say(SARA.phone, "#mrjar oui mais attends", NOW + 3000, { DB: d }, answer);
+        expect(answer).toHaveBeenCalledTimes(1);
+    });
+
+    it("exécuteur en échec (GitHub 500): Échec, status failed, jamais done", async () => {
+        const id = await proposeAction(d, { kind: "site_pr", payload: { title: "T", files: [{ path: "a.md", content: "x" }] }, summary: "Ouvrir une PR", author: { phone: "212612345678", level: "admin" } }, NOW);
+        const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ message: "boom" }), { status: 500 }));
+        vi.stubGlobal("fetch", fetchSpy);
+        try { await say("212612345678", "#mrjar oui", NOW + 1000, { DB: d, GITHUB_TOKEN: "tok", GITHUB_REPO: "o/r" }); }
+        finally { vi.unstubAllGlobals(); }
+        const q = await queued();
+        expect(q).toHaveLength(1);
+        expect(q[0]).toMatch(/^Échec : /);
+        expect(q[0]).not.toContain("Fait");
+        const st = await status(id);
+        expect(st.status).toBe("failed");
+        expect(st.result).toMatch(/GitHub 500/);
+    });
+
+    it("sans env: Échec exécution indisponible, action failed", async () => {
+        const id = await propose(SARA);
+        await say(SARA.phone, "#mrjar oui", NOW + 1000);
+        expect(await queued()).toEqual(["Échec : exécution indisponible"]);
+        expect((await status(id)).status).toBe("failed");
+        expect(await cap(7)).toBe(100);
+    });
+
+    it("exécuteur qui jette (table absente): Échec", async () => {
+        const id = await propose(SARA);
+        await d.prepare("DROP TABLE t_ramadan_days").run();
+        await say(SARA.phone, "#mrjar oui", NOW + 1000, { DB: d });
+        expect((await queued())[0]).toMatch(/^Échec : /);
+        expect((await status(id)).status).toBe("failed");
+    });
+
+    it("kind inconnu en base: échec propre", async () => {
+        const id = await proposeAction(d, { kind: "evil", payload: {}, summary: "x", author: SARA }, NOW);
+        await say(SARA.phone, "#mrjar oui", NOW + 1000, { DB: d });
+        expect((await queued())[0]).toMatch(/^Échec : /);
+        expect((await status(id)).status).toBe("failed");
+    });
+
+    it("numéro non enregistré: refusé, rien exécuté", async () => {
+        const id = await propose(SARA);
+        expect(await say("212699999999", `#mrjar oui ${id}`, NOW + 1000, { DB: d })).toBe("refused");
+        expect((await status(id)).status).toBe("pending");
     });
 });

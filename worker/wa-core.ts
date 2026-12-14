@@ -8,6 +8,22 @@ export function stripTag(text: string): string {
     return text.replace(TAG, "$1").trim();
 }
 
+const YES = /^(?:ok\s+)?oui(?:\s+(\d{1,9}))?$/i;
+const NO = /^(?:non|annule)(?:\s+(\d{1,9}))?$/i;
+
+/** Réponse de confirmation exacte (texte sans le tag) ; tout le reste vaut null et passe par le modèle. */
+export function parseConfirmation(text: string): { verdict: "yes" | "no"; id?: number } | null {
+    const t = text.trim().replace(/[\s!.]+$/, "");
+    for (const [re, verdict] of [[YES, "yes"], [NO, "no"]] as const) {
+        const m = re.exec(t);
+        if (!m) continue;
+        const id = m[1] === undefined ? undefined : Number(m[1]);
+        if (id === 0) return null;
+        return id === undefined ? { verdict } : { verdict, id };
+    }
+    return null;
+}
+
 export function normalizePhone(input: string): string {
     const digits = input.split("@")[0].split(":")[0].replace(/\D/g, "");
     return digits.length >= 8 ? digits : "";

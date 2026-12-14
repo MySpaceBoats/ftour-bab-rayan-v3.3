@@ -3,6 +3,7 @@ import {
     dailyCap,
     hasTag,
     normalizePhone,
+    parseConfirmation,
     openSession,
     phoneFromJid,
     sealSession,
@@ -66,5 +67,19 @@ describe("session sealing", () => {
     it("rejects wrong key", async () => {
         const sealed = await sealSession(KEY, "abc");
         await expect(openSession(OTHER, sealed)).rejects.toThrow();
+    });
+});
+
+describe("parseConfirmation", () => {
+    it("reconnait oui / non avec id optionnel", () => {
+        expect(parseConfirmation("oui")).toEqual({ verdict: "yes" });
+        expect(parseConfirmation("ok oui")).toEqual({ verdict: "yes" });
+        expect(parseConfirmation("OUI 12")).toEqual({ verdict: "yes", id: 12 });
+        expect(parseConfirmation("  Oui ! ")).toEqual({ verdict: "yes" });
+        expect(parseConfirmation("non")).toEqual({ verdict: "no" });
+        expect(parseConfirmation("annule 12")).toEqual({ verdict: "no", id: 12 });
+    });
+    it("tout le reste donne null", () => {
+        for (const t of ["oui mais attends", "ouiii", "non merci je veux autre chose", "", "salut", "oui 12 13", "oui 0", "ok non"]) expect(parseConfirmation(t)).toBeNull();
     });
 });

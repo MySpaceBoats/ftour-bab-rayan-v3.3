@@ -1,6 +1,8 @@
 import type { D1Like } from "./gallery-d1";
 import type { Tool } from "./superassistant-tools";
 import { addNote, listNotes, addTask, setTaskStatus, listTasks, addEvent, listEvents, addReminder, listReminders, cancelReminder } from "./pm-store";
+import { proposeAction } from "./jarvis-actions";
+import { ACTIONS, validateAction } from "./jarvis-registry";
 import { casablancaToMs, formatCasablanca } from "./pm-time";
 
 export type Actor = { phone: string; name: string; level: "member" | "admin" };
@@ -90,6 +92,14 @@ export function jarvisTools(db: D1Like, actor: Actor, now: number): Tool[] {
                 const id = Number(a.id);
                 if (!Number.isInteger(id) || !(await cancelReminder(db, id, who))) throw new Error("Rappel introuvable ou déjà traité");
                 return { ok: true };
+            } },
+        { name: "propose_action", description: "Propose une action (jamais exécutée ici) : elle ne s'exécute qu'après un « #mrjar oui » explicite de l'auteur ou d'un admin. Actions : day_set_open {day, open}, day_set_capacity {day, capacity}, site_pr {title, files:[{path, content}]} (admin).",
+            parameters: obj({ kind: { type: "string", enum: Object.keys(ACTIONS) }, payload: { type: "object", description: "paramètres de l'action" } }, ["kind", "payload"]),
+            run: async a => {
+                const v = await validateAction(String(a.kind), a.payload, actor.level, db);
+                if (!v.ok) throw new Error(v.error);
+                const id = await proposeAction(db, { kind: String(a.kind), payload: v.payload, summary: v.summary, author: { phone: actor.phone, level: actor.level } }, now);
+                return `Proposition #${id} en attente de confirmation : « ${v.summary} ». Dis à l'utilisateur de répondre « #mrjar oui » dans 10 minutes.`;
             } },
         { name: "chiffres", description: "Chiffres agrégés (comptes et montants, jamais de données personnelles). Exclut les statuts cancelled, canceled, rejected, refused, declined, failed, expired, no_show, absent (réservations, bénévoles, commandes) ; dons : seulement received. Avec une édition, les réservations sans date sont exclues ; sans édition, elles sont comptées.", parameters: obj({ domaine: { type: "string", enum: [...DOMAINES] }, edition: num("numéro d'édition, optionnel") }, ["domaine"]),
             run: async a => chiffres(db, a.domaine, a.edition) },

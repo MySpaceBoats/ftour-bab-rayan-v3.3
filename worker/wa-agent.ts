@@ -1,13 +1,40 @@
 import type { D1Like } from "./gallery-d1";
-import { hasTag, openSession, phoneFromJid, sealSession, typingMs } from "./wa-core";
+import { hasTag, openSession, parseConfirmation, phoneFromJid, sealSession, stripTag, typingMs } from "./wa-core";
 import * as store from "./wa-store";
 import { answerCommand, type JarvisEnv } from "./jarvis";
 import type { Actor } from "./jarvis-tools";
+import type { GhEnv } from "./superassistant-tools";
+import { ACTIONS } from "./jarvis-registry";
+import { cancelAction, claimForExecution, finishAction, pendingFor } from "./jarvis-actions";
 
 export type WaEnv = { DB?: D1Like; WA_AGENT_SECRET?: string; WA_SESSION_KEY?: string; WA_DAILY_MAX?: string } & JarvisEnv;
 type Inbound = { id: string; group: string; from: string; text: string; context?: string[] };
 export type AnswerFn = (a: { actor: Actor; text: string; context: string[] }) => Promise<string>;
 type WaitUntil = (p: Promise<unknown>) => void;
+
+type ExecEnv = GhEnv & { DB: D1Like };
+const clip = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 200);
+
+/** Confirmation déterministe (sans modèle) : claim, exécution, puis seulement ensuite le message « Fait ». */
+async function confirm(db: D1Like, actor: Actor, c: { verdict: "yes" | "no"; id?: number }, now: number, env?: ExecEnv): Promise<string> {
+    const who = { phone: actor.phone, level: actor.level };
+    const id = c.id ?? (await pendingFor(db, actor.phone, now))[0]?.id;
+    if (c.verdict === "no") return id !== undefined && (await cancelAction(db, id, who, now)) ? "Annulé." : "Rien à annuler.";
+    if (id === undefined) return "Aucune action en attente.";
+    const r = await claimForExecution(db, id, who, now);
+    if (!r.ok) return r.reason === "expired" ? "Cette action a expiré, redemande-la." : r.reason === "forbidden" ? "Seul l'auteur ou un admin peut confirmer." : "Aucune action en attente.";
+    const fail = async (msg: string) => { await finishAction(db, id, false, clip(msg), now); return "Échec : " + clip(msg); };
+    const def = Object.prototype.hasOwnProperty.call(ACTIONS, r.row.kind) ? ACTIONS[r.row.kind] : undefined;
+    if (!def) return fail("action inconnue");
+    if (!env) return fail("exécution indisponible");
+    try {
+        const result = clip(await def.run(env, JSON.parse(r.row.payload)));
+        await finishAction(db, id, true, result, now);
+        return "Fait : " + result;
+    } catch (e) {
+        return fail(e instanceof Error ? e.message : "erreur");
+    }
+}
 
 const FAILURE = "Je n'ai pas pu traiter cette demande.";
 
@@ -31,7 +58,7 @@ function normalizeGroups(list: unknown[]): { jid: string; name: string }[] {
     return out;
 }
 
-export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?: AnswerFn, waitUntil?: WaitUntil): Promise<"ignored" | "duplicate" | "refused" | "replied"> {
+export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?: AnswerFn, waitUntil?: WaitUntil, env?: ExecEnv): Promise<"ignored" | "duplicate" | "refused" | "replied"> {
     const group = await store.getGroup(db);
     if (!group || group.jid !== m.group || !hasTag(m.text)) return "ignored";
     const phone = phoneFromJid(m.from);
@@ -45,9 +72,12 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
         return "refused";
     }
     const actor: Actor = { phone: member.phone, name: member.name, level: member.level };
+    const conf = parseConfirmation(stripTag(m.text));
     const run = (async () => {
         try {
-            const reply = await (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context) });
+            const reply = conf
+                ? await confirm(db, actor, conf, now, env)
+                : await (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context) });
             if (reply) await store.enqueue(db, m.group, reply, now);
         } catch {
             try { await store.enqueue(db, m.group, FAILURE, now); } catch { /* never throw out of waitUntil */ }
@@ -106,7 +136,7 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
         if (route === "/inbox" && request.method === "POST") {
             if (![body.id, body.group, body.from, body.text].every(str)) return json({ error: "Champs invalides" }, 400);
             const answer: AnswerFn = answerOverride ?? (a => answerCommand(env, db, a, now));
-            return json({ result: await handleInbound(db, { id: body.id, group: body.group, from: body.from, text: body.text, context: boundContext(body.context) }, now, answer, waitUntil) });
+            return json({ result: await handleInbound(db, { id: body.id, group: body.group, from: body.from, text: body.text, context: boundContext(body.context) }, now, answer, waitUntil, { ...env, DB: db }) });
         }
         if (route === "/claim" && request.method === "POST") {
             const rows = await store.claimOutbox(db, now, 5, Number(env.WA_DAILY_MAX) || 60);
