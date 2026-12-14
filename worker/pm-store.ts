@@ -27,6 +27,12 @@ export async function audit(db: D1Like, actor: string, action: string, ref: stri
     await db.prepare("INSERT INTO pm_audit(actor, action, ref, at) VALUES (?, ?, ?, ?)").bind(actor, action, ref, now).run();
 }
 
+/** Run a write with RETURNING id; audit only if a row was actually affected. */
+async function auditedWrite(db: D1Like, sql: string, params: unknown[], actor: string, action: string, id: number): Promise<void> {
+    const r = await db.prepare(`${sql} RETURNING id`).bind(...params).first<{ id: number }>();
+    if (r) await audit(db, actor, action, String(id), Date.now());
+}
+
 // --- notes ---
 export async function addNote(db: D1Like, noteText: string, author: string, now: number): Promise<number> {
     const t = text(noteText);
@@ -38,8 +44,7 @@ export async function listNotes(db: D1Like, limit = 50): Promise<PmNote[]> {
     return (await db.prepare("SELECT id, text, author, created_at FROM pm_notes ORDER BY id DESC LIMIT ?").bind(limit).all<PmNote>()).results;
 }
 export async function deleteNote(db: D1Like, id: number, actor = "inconnu"): Promise<void> {
-    await db.prepare("DELETE FROM pm_notes WHERE id=?").bind(id).run();
-    await audit(db, actor, "note.delete", String(id), Date.now());
+    await auditedWrite(db, "DELETE FROM pm_notes WHERE id=?", [id], actor, "note.delete", id);
 }
 
 // --- tasks ---
@@ -54,8 +59,7 @@ export async function addTask(db: D1Like, t: { title: string; assignee?: string;
 }
 export async function setTaskStatus(db: D1Like, id: number, status: "open" | "done", actor = "inconnu"): Promise<void> {
     if (status !== "open" && status !== "done") throw new Error("Statut invalide");
-    await db.prepare("UPDATE pm_tasks SET status=? WHERE id=?").bind(status, id).run();
-    await audit(db, actor, `task.${status}`, String(id), Date.now());
+    await auditedWrite(db, "UPDATE pm_tasks SET status=? WHERE id=?", [status, id], actor, `task.${status}`, id);
 }
 export async function listTasks(db: D1Like, status?: "open" | "done"): Promise<PmTask[]> {
     const cols = "SELECT id, title, assignee, due_at, status, created_at FROM pm_tasks";
@@ -65,8 +69,7 @@ export async function listTasks(db: D1Like, status?: "open" | "done"): Promise<P
     return (await q.all<PmTask>()).results;
 }
 export async function deleteTask(db: D1Like, id: number, actor = "inconnu"): Promise<void> {
-    await db.prepare("DELETE FROM pm_tasks WHERE id=?").bind(id).run();
-    await audit(db, actor, "task.delete", String(id), Date.now());
+    await auditedWrite(db, "DELETE FROM pm_tasks WHERE id=?", [id], actor, "task.delete", id);
 }
 
 // --- events ---
@@ -85,8 +88,7 @@ export async function listEvents(db: D1Like, fromMs: number): Promise<PmEvent[]>
         .bind(fromMs).all<PmEvent>()).results;
 }
 export async function deleteEvent(db: D1Like, id: number, actor = "inconnu"): Promise<void> {
-    await db.prepare("DELETE FROM pm_events WHERE id=?").bind(id).run();
-    await audit(db, actor, "event.delete", String(id), Date.now());
+    await auditedWrite(db, "DELETE FROM pm_events WHERE id=?", [id], actor, "event.delete", id);
 }
 
 // --- reminders ---
@@ -101,6 +103,5 @@ export async function listReminders(db: D1Like): Promise<PmReminder[]> {
     return (await db.prepare("SELECT id, text, due_at, status, created_at, sent_at FROM pm_reminders ORDER BY due_at, id").all<PmReminder>()).results;
 }
 export async function cancelReminder(db: D1Like, id: number, actor = "inconnu"): Promise<void> {
-    await db.prepare("UPDATE pm_reminders SET status='cancelled' WHERE id=? AND status='pending'").bind(id).run();
-    await audit(db, actor, "reminder.cancel", String(id), Date.now());
+    await auditedWrite(db, "UPDATE pm_reminders SET status='cancelled' WHERE id=? AND status='pending'", [id], actor, "reminder.cancel", id);
 }

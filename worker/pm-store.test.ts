@@ -73,4 +73,17 @@ describe("pm-store", () => {
         const last = await d.prepare("SELECT actor, action FROM pm_audit ORDER BY id DESC LIMIT 1").first<any>();
         expect(last.actor).toBe("Reda");
     });
+
+    it("no-op writes add no audit row", async () => {
+        const r = await s.addReminder(d, { text: "r", due_at: NOW }, NOW);
+        await d.prepare("UPDATE pm_reminders SET status='sent' WHERE id=?").bind(r).run();
+        const before = await auditCount();
+        await s.cancelReminder(d, r);
+        await s.cancelReminder(d, 999);
+        await s.deleteNote(d, 999);
+        await s.deleteTask(d, 999);
+        await s.deleteEvent(d, 999);
+        await s.setTaskStatus(d, 999, "done");
+        expect(await auditCount()).toBe(before);
+    });
 });
