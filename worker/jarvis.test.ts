@@ -83,4 +83,22 @@ describe("answerCommand", () => {
         expect(lines.every((l: string) => l.length <= 500)).toBe(true);
         expect(m[2].content.length).toBe(2000);
     });
+    it("plafonne à 8 appels d'outils par commande, compteur par commande", async () => {
+        const db = fakeWaDb();
+        const calls = Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, function: { name: "note_add", arguments: JSON.stringify({ text: "n" + i }) } }));
+        fetchMock
+            .mockResolvedValueOnce(reply({ content: "", tool_calls: calls }))
+            .mockResolvedValueOnce(reply({ content: "Fini." }));
+        expect(await answerCommand(ENV, db, { actor, text: "#mrjar notes", context: [] }, NOW)).toBe("Fini.");
+        const count = async () => ((await db.prepare("SELECT COUNT(*) AS n FROM pm_notes").first()) as any).n;
+        expect(await count()).toBe(8);
+        const toolMsgs = bodies(fetchMock)[1].messages.filter((m: any) => m.role === "tool");
+        expect(toolMsgs).toHaveLength(12);
+        expect(toolMsgs.filter((m: any) => m.content.includes("Limite de 8 appels d'outils atteinte pour cette commande."))).toHaveLength(4);
+        fetchMock
+            .mockResolvedValueOnce(reply({ content: "", tool_calls: [calls[0]] }))
+            .mockResolvedValueOnce(reply({ content: "Ok." }));
+        await answerCommand(ENV, db, { actor, text: "#mrjar encore", context: [] }, NOW);
+        expect(await count()).toBe(9);
+    });
 });
