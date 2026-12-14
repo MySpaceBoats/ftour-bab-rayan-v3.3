@@ -4,6 +4,7 @@ import type { Env } from "./index";
 import { defaultAuth, isAdmin, type Auth } from "./admin-auth";
 import { normalizePhone } from "./wa-core";
 import * as store from "./wa-store";
+import { listActions } from "./jarvis-actions";
 
 
 const isStr = (v: unknown): v is string => typeof v === "string";
@@ -25,6 +26,9 @@ export async function handleWaAdminRequest(request: Request, env: Env, cors: Rec
             group: await store.getGroup(db),
             members: await store.listMembers(db),
             sentToday: await store.sentLast24h(db, now),
+            // Journal en lecture seule : jamais le payload ni le résultat complet.
+            actions: (await listActions(db)).map(({ id, kind, summary, status, author_phone, author_level, created_at, expires_at, executed_at }) =>
+                ({ id, kind, summary, status, author_phone, author_level, created_at, expires_at, executed_at })),
         });
     }
     if (request.method !== "POST") return json({ error: "method not allowed" }, 405);

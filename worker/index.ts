@@ -70,6 +70,7 @@ import { handleWaAdminRequest } from './wa-admin';
 import { handlePmAdminRequest } from './pm-admin';
 import { purgeInbox } from './wa-store';
 import { sendDueReminders } from './pm-reminders';
+import { expireOld } from './jarvis-actions';
 import { keepWaAgentAlive } from './wa-container';
 export { HubChat } from './hub-chat';
 export { Sandbox } from '@cloudflare/sandbox';
@@ -186,6 +187,14 @@ export default {
       if (env.DB) await sendDueReminders(env.DB, Date.now());
     } catch (e) {
       console.error('[cron] pm reminders failed', e);
+    }
+    try {
+      if (env.DB) {
+        const n = await expireOld(env.DB, Date.now());
+        if (n) console.log(`[cron] jarvis actions expired: ${n}`);
+      }
+    } catch (e) {
+      console.error('[cron] jarvis expire failed', e);
     }
     try {
       await keepWaAgentAlive(env);

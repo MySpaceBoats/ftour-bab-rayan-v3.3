@@ -3,6 +3,7 @@ import type { D1Like } from "./gallery-d1";
 import { fakeWaDb } from "./wa-test-utils";
 import * as s from "./wa-store";
 import { handleWaAdminRequest } from "./wa-admin";
+import * as ja from "./jarvis-actions";
 
 const G = "120363@g.us";
 let d: D1Like;
@@ -106,5 +107,21 @@ describe("reset action", () => {
     });
     it("non-admin gets 403", async () => {
         expect((await post({ action: "reset" }, { role: "user" }))!.status).toBe(403);
+    });
+});
+
+describe("actions Jarvis", () => {
+    it("GET expose actions sans payload ni result", async () => {
+        const id = await ja.proposeAction(d, { kind: "pm.addTask", payload: { title: "SECRET-PAYLOAD" }, summary: "Ajouter x", author: { phone: "212600000001", level: "member" } }, Date.now());
+        await ja.claimForExecution(d, id, { phone: "212600000001", level: "member" }, Date.now());
+        await ja.finishAction(d, id, true, "SECRET-RESULT", Date.now());
+        const body: any = await (await call("GET"))!.json();
+        expect(body.actions).toHaveLength(1);
+        expect(Object.keys(body.actions[0]).sort()).toEqual(["author_level", "author_phone", "created_at", "executed_at", "expires_at", "id", "kind", "status", "summary"]);
+        expect(body.actions[0]).toMatchObject({ kind: "pm.addTask", summary: "Ajouter x", status: "done" });
+        expect(JSON.stringify(body)).not.toContain("SECRET");
+    });
+    it("GET sans action renvoie une liste vide", async () => {
+        expect(((await (await call("GET"))!.json()) as any).actions).toEqual([]);
     });
 });

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { fmtDateTime } from "./pm/pm-format";
 import {
     AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
     AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -21,6 +22,17 @@ type WaData = {
     group: { jid: string; name: string } | null;
     members: { phone: string; name: string; level: Level }[];
     sentToday: number;
+    actions: JarvisAction[];
+};
+export type ActionStatus = "pending" | "done" | "cancelled" | "expired" | "failed";
+export type JarvisAction = {
+    id: number; kind: string; summary: string; status: ActionStatus;
+    author_phone: string; author_level: Level;
+    created_at: number; expires_at: number; executed_at: number | null;
+};
+
+export const ACTION_STATUS_LABELS: Record<ActionStatus, string> = {
+    pending: "en attente", done: "faite", cancelled: "annulée", expired: "expirée", failed: "échec",
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -209,6 +221,26 @@ export default function AdminWhatsapp() {
                             </select>
                             <Button type="submit" disabled={busy}>Ajouter</Button>
                         </form>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader><CardTitle>Actions de Jarvis</CardTitle></CardHeader>
+                    <CardContent>
+                        <table className="w-full text-sm">
+                            <thead><tr className="text-left text-muted-foreground"><th className="py-1">Action</th><th>Auteur</th><th>Statut</th><th>Heure</th></tr></thead>
+                            <tbody>
+                                {data?.actions?.map(a => (
+                                    <tr key={a.id} className="border-t">
+                                        <td className="py-1">{a.summary}</td>
+                                        <td>+{a.author_phone.replace(/^\+/, "")} ({a.author_level === "admin" ? "Admin" : "Membre"})</td>
+                                        <td><Badge variant={a.status === "failed" ? "destructive" : a.status === "done" ? "default" : "secondary"}>{ACTION_STATUS_LABELS[a.status] ?? a.status}</Badge></td>
+                                        <td>{a.created_at ? fmtDateTime(a.created_at) : "—"}</td>
+                                    </tr>
+                                ))}
+                                {data && !data.actions?.length && <tr><td colSpan={4} className="py-2 text-muted-foreground">Aucune action pour le moment</td></tr>}
+                            </tbody>
+                        </table>
                     </CardContent>
                 </Card>
 

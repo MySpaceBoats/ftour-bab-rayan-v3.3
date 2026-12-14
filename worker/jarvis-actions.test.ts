@@ -63,6 +63,11 @@ describe("jarvis-actions", () => {
         expect(await status(stale)).toBe("expired");
         expect(await status(done)).toBe("done");
     });
+    it("expireOld appele deux fois est idempotent", async () => {
+        await propose(NOW - 11 * MIN);
+        expect(await a.expireOld(d, NOW)).toBe(1);
+        expect(await a.expireOld(d, NOW)).toBe(0);
+    });
     it("finishAction false -> failed, true -> done", async () => {
         const id = await propose();
         await a.claimForExecution(d, id, author, NOW + 1);
