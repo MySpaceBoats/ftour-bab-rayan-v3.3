@@ -1,5 +1,5 @@
 import type { D1Like } from "./gallery-d1";
-import { hasTag, openSession, parseConfirmation, phoneFromJid, sealSession, stripTag, typingMs } from "./wa-core";
+import { hasTag, normalizePhone, openSession, parseConfirmation, phoneFromJid, sealSession, stripTag, typingMs } from "./wa-core";
 import * as store from "./wa-store";
 import { answerCommand, type JarvisEnv } from "./jarvis";
 import type { Actor } from "./jarvis-tools";
@@ -100,7 +100,10 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
         if (!recent) await store.enqueue(db, m.group, REFUSAL, now);
         return "refused";
     }
-    const actor: Actor = { phone: member.phone, name: member.name, level: member.level };
+    // Propriétaire seul : l'écriture exige admin ET numéro == celui de la ligne (échec fermé si inconnu). Un seul endroit ; tout l'aval lit actor.level.
+    const linePhone = await store.getLinePhone(db);
+    const isOwner = linePhone !== "" && normalizePhone(member.phone) === linePhone;
+    const actor: Actor = { phone: member.phone, name: member.name, level: isOwner && member.level === "admin" ? "admin" : "member" };
     const conf = parseConfirmation(stripTag(m.text));
     const run = (async () => {
         try {

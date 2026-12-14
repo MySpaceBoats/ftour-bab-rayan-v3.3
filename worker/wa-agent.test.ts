@@ -19,6 +19,7 @@ beforeEach(async () => {
     d = fakeWaDb();
     await s.setGroup(d, G, "Equipe");
     await s.addMember(d, { phone: "212612345678", name: "Reda", level: "admin" });
+    await s.saveState(d, { status: "connected", phone: "212612345678" });
 });
 
 describe("handleInbound", () => {
@@ -189,6 +190,7 @@ describe("confirmation oui/non", () => {
         await d.prepare("INSERT INTO t_ramadan_days VALUES (7,12,'2027-02-28',100,0,1,NULL)").run();
         await s.addMember(d, { phone: SARA.phone, name: "Sara", level: "admin" });
         await s.addMember(d, { phone: OMAR.phone, name: "Omar", level: "member" });
+        await s.saveState(d, { status: "connected", phone: SARA.phone }); // Sara = propriétaire de la ligne
     });
 
     it("l'auteur confirme: exécuté une fois, Fait une seule fois, puis Aucune action en attente", async () => {
@@ -288,6 +290,7 @@ describe("confirmation oui/non", () => {
     });
 
     it("un admin exécute l'action d'un autre", async () => {
+        await s.saveState(d, { status: "connected", phone: "212612345678" }); // Reda = propriétaire, auteur = Sara
         const id = await propose(SARA);
         await say("212612345678", `#mrjar OUI ${id}`, NOW + 1000, { DB: d });
         expect(await queued()).toEqual(["Fait : capacité fixée à 250"]);
@@ -345,10 +348,10 @@ describe("confirmation oui/non", () => {
     });
 
     it("exécuteur en échec (GitHub 500): Échec, status failed, jamais done", async () => {
-        const id = await proposeAction(d, { kind: "site_pr", payload: { title: "T", files: [{ path: "a.md", content: "x" }] }, summary: "Ouvrir une PR", author: { phone: "212612345678", level: "admin" } }, NOW);
+        const id = await proposeAction(d, { kind: "site_pr", payload: { title: "T", files: [{ path: "a.md", content: "x" }] }, summary: "Ouvrir une PR", author: SARA }, NOW);
         const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ message: "boom" }), { status: 500 }));
         vi.stubGlobal("fetch", fetchSpy);
-        try { await say("212612345678", "#mrjar oui", NOW + 1000, { DB: d, GITHUB_TOKEN: "tok", GITHUB_REPO: "o/r" }); }
+        try { await say(SARA.phone, "#mrjar oui", NOW + 1000, { DB: d, GITHUB_TOKEN: "tok", GITHUB_REPO: "o/r" }); }
         finally { vi.unstubAllGlobals(); }
         const q = await queued();
         expect(q).toHaveLength(1);
@@ -442,5 +445,39 @@ describe("neutralizeTag", () => {
     it("leaves untagged text unchanged and handles multiple occurrences", () => {
         expect(neutralizeTag("bonjour le monde #autre")).toBe("bonjour le monde #autre");
         expect(neutralizeTag("a #mrjar b ##mrjar c")).toBe("a mrjar b mrjar c");
+    });
+});
+
+describe("propriétaire seul (écritures)", () => {
+    const BOB = "212633333333";
+    const seen = async (from: string, text = "#mrjar salut", id = "o" + Math.random()) => {
+        const answer = vi.fn(async () => "ok");
+        await handleInbound(d, { id, group: G, from, text }, NOW, answer);
+        return answer.mock.calls[0]?.[0].actor.level as string | undefined;
+    };
+    it("getLinePhone normalise, vide si absent", async () => {
+        expect(await s.getLinePhone(d)).toBe("212612345678");
+        await d.prepare("UPDATE wa_state SET phone=NULL WHERE id=1").run();
+        expect(await s.getLinePhone(d)).toBe("");
+    });
+    it("propriétaire admin => admin", async () => {
+        expect(await seen(OK)).toBe("admin");
+    });
+    it("admin non propriétaire => member, « oui » refusé sans claim", async () => {
+        await s.addMember(d, { phone: BOB, name: "Bob", level: "admin" });
+        expect(await seen(BOB + "@s.whatsapp.net")).toBe("member");
+        await d.prepare("DELETE FROM wa_outbox").run();
+        const id = await proposeAction(d, { kind: "day_set_capacity", payload: { day_number: 1, capacity: 5 }, summary: "x", author: { phone: BOB, level: "admin" } }, NOW);
+        await handleInbound(d, { id: "q1", group: G, from: BOB + "@s.whatsapp.net", text: "#mrjar oui" }, NOW + 1000);
+        expect(await queued()).toEqual(["Lecture seule : cette action est réservée aux admins."]);
+        expect(((await d.prepare("SELECT status FROM jarvis_actions WHERE id=?").bind(id).first()) as any).status).toBe("pending");
+    });
+    it("ligne sans numéro => tous en lecture seule", async () => {
+        await d.prepare("UPDATE wa_state SET phone=NULL WHERE id=1").run();
+        expect(await seen(OK)).toBe("member");
+    });
+    it("numéro propriétaire mais membre non admin => member", async () => {
+        await s.addMember(d, { phone: "212612345678", name: "Reda", level: "member" });
+        expect(await seen(OK)).toBe("member");
     });
 });

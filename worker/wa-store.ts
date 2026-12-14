@@ -18,6 +18,12 @@ export async function getState(db: D1Like): Promise<WaState> {
     return { status: r?.status ?? "idle", qr: r?.qr ?? null, phone: r?.phone ?? null, groups, paused_until: r?.paused_until ?? 0, line_start: r?.line_start ?? null };
 }
 
+/** Numéro de la ligne WhatsApp (= le propriétaire), normalisé ; "" si absent ou invalide (échec fermé). */
+export async function getLinePhone(db: D1Like): Promise<string> {
+    const r = await db.prepare("SELECT phone FROM wa_state WHERE id=1").first<{ phone: string | null }>();
+    return normalizePhone(r?.phone ?? "");
+}
+
 export async function saveState(db: D1Like, p: { status: string; qr?: string | null; phone?: string | null; groups?: WaGroup[] }): Promise<void> {
     await db.prepare(
         `UPDATE wa_state SET status=?, qr=?, phone=COALESCE(?, phone), groups=COALESCE(?, groups), updated_at=? WHERE id=1`
