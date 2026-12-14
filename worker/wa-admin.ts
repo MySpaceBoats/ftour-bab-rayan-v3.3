@@ -1,13 +1,11 @@
 // Admin du module WhatsApp : GET /api/wa-admin (état, groupe, membres), POST {action} (group, member:add, member:remove, pause, test).
 // Réservé aux admin / super_admin non démo. Aucune réponse ne contient la session ni un secret.
 import type { Env } from "./index";
-import { createWorkerContext } from "./context";
+import { defaultAuth, isAdmin, type Auth } from "./admin-auth";
 import { normalizePhone } from "./wa-core";
 import * as store from "./wa-store";
 
-type Auth = (r: Request, e: Env) => Promise<{ role: string; isDemo?: boolean } | null>;
 
-const defaultAuth: Auth = async (r, e) => (await createWorkerContext(r, e)).user as { role: string; isDemo?: boolean } | null;
 const isStr = (v: unknown): v is string => typeof v === "string";
 
 export async function handleWaAdminRequest(request: Request, env: Env, cors: Record<string, string>, auth: Auth = defaultAuth): Promise<Response | null> {
@@ -15,7 +13,7 @@ export async function handleWaAdminRequest(request: Request, env: Env, cors: Rec
     const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
     const user = await auth(request, env);
-    if (!user || user.isDemo || (user.role !== "admin" && user.role !== "super_admin")) return json({ error: "Réservé aux administrateurs" }, 403);
+    if (!user || !isAdmin(user)) return json({ error: "Réservé aux administrateurs" }, 403);
     if (!env.DB) return json({ error: "D1 non configuré" }, 503);
     const db = env.DB;
     const now = Date.now();

@@ -66,6 +66,7 @@ import { handleHubRequest } from './hub';
 import { handleSuperAssistantRequest } from './superassistant';
 import { handleWaAgentRequest } from './wa-agent';
 import { handleWaAdminRequest } from './wa-admin';
+import { handlePmAdminRequest } from './pm-admin';
 import { purgeInbox } from './wa-store';
 import { sendDueReminders } from './pm-reminders';
 import { keepWaAgentAlive } from './wa-container';
@@ -235,6 +236,8 @@ export default {
     if (waAgent) return waAgent;
     const waAdmin = await handleWaAdminRequest(request, env, baseCorsHeaders);
     if (waAdmin) return waAdmin;
+    const pmAdmin = await handlePmAdminRequest(request, env, baseCorsHeaders);
+    if (pmAdmin) return pmAdmin;
 
     if (url.pathname === '/api/reservations/proof/init' && request.method === 'POST') {
       const supabase = createSupabaseAdmin(env);
