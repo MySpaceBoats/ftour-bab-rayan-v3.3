@@ -1,0 +1,87 @@
+import type { D1Like } from "./gallery-d1";
+import type { Tool } from "./superassistant-tools";
+import { addNote, listNotes, addTask, setTaskStatus, listTasks, addEvent, listEvents, addReminder, listReminders, cancelReminder } from "./pm-store";
+import { casablancaToMs, formatCasablanca } from "./pm-time";
+
+export type Actor = { phone: string; name: string; level: "member" | "admin" };
+
+const str = (d: string) => ({ type: "string", description: d });
+const num = (d: string) => ({ type: "number", description: d });
+const obj = (properties: object, required: string[] = []) => ({ type: "object", properties, required });
+
+function toMs(v: unknown): number {
+    const ms = typeof v === "string" ? casablancaToMs(v) : null;
+    if (ms == null) throw new Error("Date invalide, format AAAA-MM-JJTHH:mm");
+    return ms;
+}
+const optMs = (v: unknown) => (v == null || v === "" ? null : toMs(v));
+const fmt = (ms: number | null) => (ms == null ? null : formatCasablanca(ms));
+
+const DOMAINES = ["reservations", "dons", "benevoles", "commandes"] as const;
+const ORDER_TABLES = ["t_orders", "t_terroir_orders", "t_shop_orders"] as const;
+
+async function chiffres(db: D1Like, domaine: unknown, edition: unknown): Promise<unknown> {
+    if (!DOMAINES.includes(domaine as any)) throw new Error("Domaine inconnu (reservations, dons, benevoles, commandes)");
+    const ed = edition == null || edition === "" ? null : Number(edition);
+    if (ed !== null && !Number.isInteger(ed)) throw new Error("Édition invalide");
+    const one = async (sql: string, ...p: unknown[]) => (await db.prepare(sql).bind(...p).first()) as any;
+    // fenêtre de dates de l'édition (t_ramadan_days) ; sans édition : tout
+    let from: string | null = null, to: string | null = null;
+    if (ed !== null) {
+        const r = await one("SELECT MIN(date) AS f, date(MAX(date), '+1 day') AS t FROM t_ramadan_days WHERE edition = ?", ed);
+        if (!r?.f) return { domaine, edition: ed, note: "Aucun jour pour cette édition", count: 0 };
+        from = r.f; to = r.t;
+    }
+    const win = (col: string) => (ed === null ? "" : ` AND ${col} >= ? AND ${col} < ?`);
+    const wp = ed === null ? [] : [from, to];
+    if (domaine === "dons") {
+        const r = await one(`SELECT COUNT(*) AS n, COALESCE(SUM(CAST(amount AS REAL)), 0) AS total FROM donations_v2 WHERE status = 'received'${win("created_at")}`, ...wp);
+        return { domaine, edition: ed, count: r.n, total_mad: r.total };
+    }
+    if (domaine === "reservations") {
+        const r = await one(`SELECT COUNT(*) AS n, COALESCE(SUM(seats_total), 0) AS seats FROM t_restaurant_reservations WHERE 1=1${win("date")}`, ...wp);
+        return { domaine, edition: ed, count: r.n, seats_total: r.seats };
+    }
+    if (domaine === "benevoles") {
+        const r = ed === null
+            ? await one("SELECT COUNT(*) AS n FROM t_volunteers")
+            : await one("SELECT COUNT(*) AS n FROM t_volunteers WHERE day_id IN (SELECT id FROM t_ramadan_days WHERE edition = ?)", ed);
+        return { domaine, edition: ed, count: r.n };
+    }
+    const parts: Record<string, { count: number; total_mad: number }> = {};
+    let count = 0, total = 0;
+    for (const t of ORDER_TABLES) {
+        const r = await one(`SELECT COUNT(*) AS n, COALESCE(SUM(total_amount), 0) AS total FROM ${t} WHERE 1=1${win("created_at")}`, ...wp);
+        parts[t] = { count: r.n, total_mad: r.total };
+        count += r.n; total += r.total;
+    }
+    return { domaine, edition: ed, count, total_mad: total, par_table: parts };
+}
+
+export function jarvisTools(db: D1Like, actor: Actor, now: number): Tool[] {
+    const who = actor.name || actor.phone;
+    return [
+        { name: "note_add", description: "Ajoute une note au projet.", parameters: obj({ text: str("texte de la note") }, ["text"]),
+            run: async a => ({ id: await addNote(db, a.text, who, now) }) },
+        { name: "notes_list", description: "Liste les notes récentes.", parameters: obj({ limit: num("max 50") }),
+            run: async a => (await listNotes(db, a.limit ? Math.min(Number(a.limit) || 50, 50) : 50)).map(n => ({ ...n, created_at: fmt(n.created_at) })) },
+        { name: "task_add", description: "Crée une tâche.", parameters: obj({ title: str("titre"), assignee: str("responsable"), due: str("échéance AAAA-MM-JJTHH:mm (Casablanca)") }, ["title"]),
+            run: async a => ({ id: await addTask(db, { title: a.title, assignee: a.assignee, due_at: optMs(a.due) }, now, who) }) },
+        { name: "task_done", description: "Marque une tâche comme faite.", parameters: obj({ id: num("id de la tâche") }, ["id"]),
+            run: async a => { await setTaskStatus(db, Number(a.id), "done", who); return { ok: true }; } },
+        { name: "tasks_list", description: "Liste les tâches (open ou done).", parameters: obj({ status: { type: "string", enum: ["open", "done"] } }),
+            run: async a => (await listTasks(db, a.status)).map(t => ({ ...t, due_at: fmt(t.due_at), created_at: fmt(t.created_at) })) },
+        { name: "event_add", description: "Ajoute un événement au calendrier.", parameters: obj({ title: str("titre"), starts: str("début AAAA-MM-JJTHH:mm"), ends: str("fin AAAA-MM-JJTHH:mm"), notes: str("notes") }, ["title", "starts"]),
+            run: async a => ({ id: await addEvent(db, { title: a.title, starts_at: toMs(a.starts), ends_at: optMs(a.ends), notes: a.notes }, now, who) }) },
+        { name: "events_list", description: "Liste les événements à venir.", parameters: obj({}),
+            run: async () => (await listEvents(db, now)).map(e => ({ ...e, starts_at: fmt(e.starts_at), ends_at: fmt(e.ends_at), created_at: fmt(e.created_at) })) },
+        { name: "reminder_add", description: "Programme un rappel.", parameters: obj({ text: str("texte du rappel"), due: str("échéance AAAA-MM-JJTHH:mm (Casablanca)") }, ["text", "due"]),
+            run: async a => ({ id: await addReminder(db, { text: a.text, due_at: toMs(a.due) }, now, who) }) },
+        { name: "reminders_list", description: "Liste les rappels.", parameters: obj({}),
+            run: async () => (await listReminders(db)).map(r => ({ ...r, due_at: fmt(r.due_at), created_at: fmt(r.created_at), sent_at: fmt(r.sent_at) })) },
+        { name: "reminder_cancel", description: "Annule un rappel.", parameters: obj({ id: num("id du rappel") }, ["id"]),
+            run: async a => { await cancelReminder(db, Number(a.id), who); return { ok: true }; } },
+        { name: "chiffres", description: "Chiffres agrégés (comptes et montants, jamais de données personnelles).", parameters: obj({ domaine: { type: "string", enum: [...DOMAINES] }, edition: num("numéro d'édition, optionnel") }, ["domaine"]),
+            run: async a => chiffres(db, a.domaine, a.edition) },
+    ];
+}

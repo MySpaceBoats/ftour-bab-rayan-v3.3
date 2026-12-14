@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { fakeWaDb } from "./wa-test-utils";
+import { jarvisTools } from "./jarvis-tools";
+import { casablancaToMs } from "./pm-time";
+
+const actor = { phone: "212600000000", name: "Sara", level: "admin" as const };
+const NOW = Date.UTC(2026, 11, 14, 10, 0);
+const setup = async () => {
+    const db = fakeWaDb();
+    const x = async (s: string, ...p: unknown[]) => { await db.prepare(s).bind(...p).run(); };
+    await x("CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY, date TEXT, edition INTEGER)");
+    await x("CREATE TABLE donations_v2 (id INTEGER PRIMARY KEY, amount TEXT, status TEXT, created_at TEXT, donor_name TEXT, donor_email TEXT)");
+    await x("CREATE TABLE t_restaurant_reservations (id INTEGER PRIMARY KEY, seats_total INTEGER, date TEXT)");
+    await x("CREATE TABLE t_volunteers (id INTEGER PRIMARY KEY, day_id INTEGER, name TEXT)");
+    for (const t of ["t_orders", "t_terroir_orders", "t_shop_orders"]) await x(`CREATE TABLE ${t} (id INTEGER PRIMARY KEY, total_amount REAL, created_at TEXT)`);
+    await x("INSERT INTO t_ramadan_days VALUES (1,'2026-02-18',12),(2,'2026-02-19',12),(3,'2025-03-01',11)");
+    await x("INSERT INTO donations_v2 (amount,status,created_at,donor_name,donor_email) VALUES ('100','received','2026-02-18T10:00:00Z','A','a@x'),('50.5','received','2026-02-19T23:00:00Z','B','b@x'),('999','pending','2026-02-18T10:00:00Z','C','c@x'),('7','received','2025-03-01T10:00:00Z','D','d@x')");
+    await x("INSERT INTO t_restaurant_reservations VALUES (1,4,'2026-02-18'),(2,6,'2026-02-19'),(3,9,'2025-03-01')");
+    await x("INSERT INTO t_volunteers VALUES (1,1,'v'),(2,2,'w'),(3,3,'z')");
+    await x("INSERT INTO t_orders VALUES (1,10,'2026-02-18T09:00:00Z')");
+    await x("INSERT INTO t_terroir_orders VALUES (1,20,'2026-02-19T09:00:00Z')");
+    await x("INSERT INTO t_shop_orders VALUES (1,30,'2025-03-01T09:00:00Z')");
+    const tools = jarvisTools(db, actor, NOW);
+    const t = (n: string) => tools.find(y => y.name === n)!;
+    return { db, tools, t };
+};
+const keys = (v: unknown, out: string[] = []): string[] => {
+    if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { out.push(k); keys(x, out); }
+    return out;
+};
+
+describe("jarvisTools", () => {
+    it("expose exactement les outils attendus", async () => {
+        const { tools } = await setup();
+        expect(tools.map(x => x.name).sort()).toEqual(["chiffres", "event_add", "events_list", "note_add", "notes_list", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list"]);
+    });
+    it("note_add écrit avec author = actor.name", async () => {
+        const { t, db } = await setup();
+        await t("note_add").run({ text: "salut" });
+        expect(((await db.prepare("SELECT author FROM pm_notes").all()).results as any[])[0].author).toBe("Sara");
+    });
+    it("reminder_add stocke l'instant Casablanca", async () => {
+        const { t } = await setup();
+        await t("reminder_add").run({ text: "x", due: "2026-12-20T18:00" });
+        const rows = (await t("reminders_list").run({})) as any[];
+        expect(rows).toHaveLength(1);
+        expect(rows[0].due_at).toBeTruthy();
+        expect(casablancaToMs("2026-12-20T18:00")).not.toBeNull();
+    });
+    it("reminder_add date invalide : erreur lisible", async () => {
+        const { t } = await setup();
+        await expect(t("reminder_add").run({ text: "x", due: "demain" })).rejects.toThrow("Date invalide, format AAAA-MM-JJTHH:mm");
+    });
+    it("chiffres dons : seulement received", async () => {
+        const { t } = await setup();
+        expect(await t("chiffres").run({ domaine: "dons" })).toMatchObject({ count: 3, total_mad: 157.5 });
+        expect(await t("chiffres").run({ domaine: "dons", edition: 12 })).toMatchObject({ count: 2, total_mad: 150.5 });
+    });
+    it("chiffres autres domaines par édition", async () => {
+        const { t } = await setup();
+        expect(await t("chiffres").run({ domaine: "reservations", edition: 12 })).toMatchObject({ count: 2, seats_total: 10 });
+        expect(await t("chiffres").run({ domaine: "benevoles", edition: 12 })).toMatchObject({ count: 2 });
+        expect(await t("chiffres").run({ domaine: "commandes", edition: 12 })).toMatchObject({ count: 2, total_mad: 30 });
+        expect(await t("chiffres").run({ domaine: "commandes" })).toMatchObject({ count: 3, total_mad: 60 });
+    });
+    it("chiffres : aucune clé name/email/phone", async () => {
+        const { t } = await setup();
+        for (const domaine of ["dons", "reservations", "benevoles", "commandes"]) {
+            const k = keys(JSON.parse(JSON.stringify(await t("chiffres").run({ domaine }))));
+            for (const bad of ["name", "email", "phone"]) expect(k).not.toContain(bad);
+        }
+    });
+    it("chiffres domaine inconnu : erreur", async () => {
+        const { t } = await setup();
+        await expect(t("chiffres").run({ domaine: "inconnu" })).rejects.toThrow();
+    });
+});
