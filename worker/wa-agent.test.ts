@@ -4,7 +4,8 @@ import { fakeWaDb } from "./wa-test-utils";
 import * as s from "./wa-store";
 import { proposeAction } from "./jarvis-actions";
 import { answerCommand } from "./jarvis";
-import { handleInbound, handleWaAgentRequest, type WaEnv } from "./wa-agent";
+import { handleInbound, handleWaAgentRequest, neutralizeTag, type WaEnv } from "./wa-agent";
+import { hasTag } from "./wa-core";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
 const G = "120363@g.us";
@@ -431,5 +432,15 @@ describe("anti-auto-confirmation (echo + tag neutralisé)", () => {
         expect(await handleInbound(d, msg({ id: "e3", text: "#mrjar oui 7" }), NOW)).toBe("replied");
         await s.enqueue(d, G, "#mrjar oui 8", NOW - 16 * 60_000);
         expect(await handleInbound(d, msg({ id: "e4", text: "#mrjar oui 8" }), NOW)).toBe("replied");
+    });
+});
+
+describe("neutralizeTag", () => {
+    it.each(["##mrjar oui 7", "x ###MRJAR oui 7", "#mrjar", "a #mrjar b ##mrjar c #MrJar", "#\u200bmrjar", "\uFF03mrjar", "####mrjar"])("never leaves a tag: %s", t => {
+        expect(hasTag(neutralizeTag(t))).toBe(false);
+    });
+    it("leaves untagged text unchanged and handles multiple occurrences", () => {
+        expect(neutralizeTag("bonjour le monde #autre")).toBe("bonjour le monde #autre");
+        expect(neutralizeTag("a #mrjar b ##mrjar c")).toBe("a mrjar b mrjar c");
     });
 });
