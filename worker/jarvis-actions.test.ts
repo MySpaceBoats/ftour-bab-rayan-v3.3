@@ -76,13 +76,26 @@ describe("jarvis-actions", () => {
     });
     it("cancelAction: auteur ou admin, pending seulement", async () => {
         const id = await propose();
-        await a.cancelAction(d, id, other, NOW + 1);
+        expect(await a.cancelAction(d, id, other, NOW + 1)).toBe(false);
         expect(await status(id)).toBe("pending");
-        await a.cancelAction(d, id, author, NOW + 1);
+        expect(await a.cancelAction(d, id, author, NOW + 1)).toBe(true);
         expect(await status(id)).toBe("cancelled");
         const id2 = await propose();
-        await a.cancelAction(d, id2, admin, NOW + 1);
+        expect(await a.cancelAction(d, id2, admin, NOW + 1)).toBe(true);
         expect(await status(id2)).toBe("cancelled");
+    });
+    it("cancelAction false si inexistante ou deja done, ligne inchangee", async () => {
+        expect(await a.cancelAction(d, 999, author, NOW)).toBe(false);
+        const id = await propose();
+        await a.claimForExecution(d, id, author, NOW + 1);
+        expect(await a.cancelAction(d, id, author, NOW + 2)).toBe(false);
+        expect(await status(id)).toBe("done");
+    });
+    it("finishAction ne reecrit pas une ligne cancelled", async () => {
+        const id = await propose();
+        await a.cancelAction(d, id, author, NOW + 1);
+        await a.finishAction(d, id, true, "ok", NOW + 2);
+        expect(await status(id)).toBe("cancelled");
     });
     it("listActions recentes d'abord, limite", async () => {
         await propose(); const i2 = await propose(); await propose();

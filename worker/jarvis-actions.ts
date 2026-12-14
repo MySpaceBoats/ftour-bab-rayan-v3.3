@@ -49,14 +49,16 @@ export async function claimForExecution(
 }
 
 export async function finishAction(db: D1Like, id: number, ok: boolean, result: string, now: number): Promise<void> {
-    await db.prepare("UPDATE jarvis_actions SET status=?, result=?, executed_at=? WHERE id=?")
+    await db.prepare("UPDATE jarvis_actions SET status=?, result=?, executed_at=? WHERE id=? AND status='done'")
         .bind(ok ? "done" : "failed", result, now, id).run();
 }
 
-export async function cancelAction(db: D1Like, id: number, by: Who, now: number): Promise<void> {
-    await db.prepare(
-        "UPDATE jarvis_actions SET status='cancelled', executed_at=? WHERE id=? AND status='pending' AND (author_phone=? OR ?='admin')",
-    ).bind(now, id, by.phone, by.level).run();
+/** true only if a pending row was actually cancelled. */
+export async function cancelAction(db: D1Like, id: number, by: Who, now: number): Promise<boolean> {
+    const r = await db.prepare(
+        "UPDATE jarvis_actions SET status='cancelled', executed_at=? WHERE id=? AND status='pending' AND (author_phone=? OR ?='admin') RETURNING id",
+    ).bind(now, id, by.phone, by.level).first<{ id: number }>();
+    return !!r;
 }
 
 export async function listActions(db: D1Like, limit = 20): Promise<ActionRow[]> {
