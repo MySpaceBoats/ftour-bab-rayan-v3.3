@@ -20,15 +20,20 @@ export async function handleWaAdminRequest(request: Request, env: Env, cors: Rec
     const now = Date.now();
 
     if (request.method === "GET") {
+        // D1 sans jarvis.sql : le journal est vide, la page admin reste utilisable.
+        let actions: unknown[] = [];
+        try {
+            // Journal en lecture seule : jamais le payload ni le résultat complet.
+            actions = (await listActions(db)).map(({ id, kind, summary, status, author_phone, author_level, created_at, expires_at, executed_at }) =>
+                ({ id, kind, summary, status, author_phone, author_level, created_at, expires_at, executed_at }));
+        } catch (e) { console.error("wa-admin: journal des actions indisponible", e); }
         const st = await store.getState(db);
         return json({
             state: { status: st.status, qr: st.qr, phone: st.phone, groups: st.groups, pausedUntil: st.paused_until },
             group: await store.getGroup(db),
             members: await store.listMembers(db),
             sentToday: await store.sentLast24h(db, now),
-            // Journal en lecture seule : jamais le payload ni le résultat complet.
-            actions: (await listActions(db)).map(({ id, kind, summary, status, author_phone, author_level, created_at, expires_at, executed_at }) =>
-                ({ id, kind, summary, status, author_phone, author_level, created_at, expires_at, executed_at })),
+            actions,
         });
     }
     if (request.method !== "POST") return json({ error: "method not allowed" }, 405);

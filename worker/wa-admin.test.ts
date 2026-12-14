@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { D1Like } from "./gallery-d1";
 import { fakeWaDb } from "./wa-test-utils";
 import * as s from "./wa-store";
@@ -111,6 +111,17 @@ describe("reset action", () => {
 });
 
 describe("actions Jarvis", () => {
+    it("GET: table jarvis_actions absente => 200 avec actions []", async () => {
+        await d.prepare("DROP TABLE jarvis_actions").run();
+        const err = vi.spyOn(console, "error").mockImplementation(() => {});
+        const r = await call("GET");
+        expect(r!.status).toBe(200);
+        const body: any = await r!.json();
+        expect(body.actions).toEqual([]);
+        expect(body.members).toEqual([]);
+        expect(err).toHaveBeenCalled();
+        err.mockRestore();
+    });
     it("GET expose actions sans payload ni result", async () => {
         const id = await ja.proposeAction(d, { kind: "pm.addTask", payload: { title: "SECRET-PAYLOAD" }, summary: "Ajouter x", author: { phone: "212600000001", level: "member" } }, Date.now());
         await ja.claimForExecution(d, id, { phone: "212600000001", level: "member" }, Date.now());
