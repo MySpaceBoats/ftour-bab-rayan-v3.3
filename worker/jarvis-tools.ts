@@ -1,6 +1,7 @@
 import type { D1Like } from "./gallery-d1";
 import type { Tool } from "./superassistant-tools";
 import { addNote, listNotes, addTask, setTaskStatus, listTasks, addEvent, listEvents, addReminder, listReminders, cancelReminder } from "./pm-store";
+import * as store from "./wa-store";
 import { proposeAction } from "./jarvis-actions";
 import { ACTIONS, validateAction } from "./jarvis-registry";
 import { casablancaToMs, formatCasablanca } from "./pm-time";
@@ -93,13 +94,20 @@ export function jarvisTools(db: D1Like, actor: Actor, now: number): Tool[] {
                 if (!Number.isInteger(id) || !(await cancelReminder(db, id, who))) throw new Error("Rappel introuvable ou déjà traité");
                 return { ok: true };
             } },
-        { name: "propose_action", description: "Propose une action (jamais exécutée ici) : elle ne s'exécute qu'après un « #mrjar oui » explicite de l'auteur ou d'un admin. Actions : day_set_open {day, open}, day_set_capacity {day, capacity}, site_pr {title, files:[{path, content}]} (admin).",
+        { name: "propose_action", description: "Propose une action (jamais exécutée ici) : elle ne s'exécute qu'après un « #mrjar oui » explicite de l'auteur ou d'un admin. Actions : day_set_open {day_number (jour N, entier ≥1), edition? (entier, défaut : édition courante), open (booléen)}, day_set_capacity {day_number, edition?, capacity (0-2000)}, site_pr {title, files:[{path, content}]} (admin).",
             parameters: obj({ kind: { type: "string", enum: Object.keys(ACTIONS) }, payload: { type: "object", description: "paramètres de l'action" } }, ["kind", "payload"]),
             run: async a => {
                 const v = await validateAction(String(a.kind), a.payload, actor.level, db);
                 if (!v.ok) throw new Error(v.error);
                 const id = await proposeAction(db, { kind: String(a.kind), payload: v.payload, summary: v.summary, author: { phone: actor.phone, level: actor.level } }, now);
-                return `Proposition #${id} en attente de confirmation : « ${v.summary} ». Dis à l'utilisateur de répondre « #mrjar oui » dans 10 minutes.`;
+                // Le serveur annonce lui-même le résumé canonique (le modèle ne le reformule pas).
+                const group = await store.getGroup(db);
+                const ann = `Proposition #${id} : ${v.summary} — répondez « #mrjar oui ${id} » ou « #mrjar non ${id} » dans 10 minutes.`;
+                let announced = false;
+                if (group) { try { await store.enqueue(db, group.jid, ann, now); announced = true; } catch (e) { console.error("jarvis: annonce de la proposition impossible", id, e); } }
+                return announced
+                    ? `Proposition #${id} enregistrée et déjà annoncée au groupe par le serveur. Ne reformule pas l'action, ne répète pas le résumé et ne dis pas que c'est fait : elle ne s'exécutera qu'après « #mrjar oui ${id} ».`
+                    : `Proposition #${id} enregistrée mais NON annoncée (erreur serveur). Annonce-la toi-même : « ${v.summary} », à confirmer par « #mrjar oui ${id} » dans 10 minutes. Ne dis pas que c'est fait.`;
             } },
         { name: "chiffres", description: "Chiffres agrégés (comptes et montants, jamais de données personnelles). Exclut les statuts cancelled, canceled, rejected, refused, declined, failed, expired, no_show, absent (réservations, bénévoles, commandes) ; dons : seulement received. Avec une édition, les réservations sans date sont exclues ; sans édition, elles sont comptées.", parameters: obj({ domaine: { type: "string", enum: [...DOMAINES] }, edition: num("numéro d'édition, optionnel") }, ["domaine"]),
             run: async a => chiffres(db, a.domaine, a.edition) },

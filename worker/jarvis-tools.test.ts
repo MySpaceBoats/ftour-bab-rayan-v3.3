@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeWaDb } from "./wa-test-utils";
+import * as store from "./wa-store";
 import { jarvisTools } from "./jarvis-tools";
 
 const actor = { phone: "212600000000", name: "Sara", level: "admin" as const };
@@ -129,19 +130,40 @@ describe("jarvisTools", () => {
         await db.prepare("ALTER TABLE t_ramadan_days ADD COLUMN day_number INTEGER").run();
         await db.prepare("ALTER TABLE t_ramadan_days ADD COLUMN updated_at TEXT").run();
         await db.prepare("UPDATE t_ramadan_days SET capacity=100, day_number=id").run();
-        const out = String(await t("propose_action").run({ kind: "day_set_capacity", payload: { day: 1, capacity: 5 } }));
-        expect(out).toContain("Proposition #1 en attente de confirmation");
-        expect(out).toContain("« #mrjar oui » dans 10 minutes");
-        expect(out).toContain("capacité");
+        await store.setGroup(db, "120363@g.us", "Equipe");
+        const out = String(await t("propose_action").run({ kind: "day_set_capacity", payload: { day_number: 1, edition: 12, capacity: 5 } }));
+        expect(out).toContain("Proposition #1 enregistrée et déjà annoncée");
+        expect(out).toContain("Ne reformule pas");
+        expect(out).not.toContain("en attente de confirmation");
         const r = await db.prepare("SELECT status, author_phone, author_level, kind FROM jarvis_actions").first<any>();
         expect(r).toEqual({ status: "pending", author_phone: actor.phone, author_level: "admin", kind: "day_set_capacity" });
         expect(((await db.prepare("SELECT capacity FROM t_ramadan_days WHERE id=1").first()) as any).capacity).toBe(100);
     });
+    it("propose_action enfile le résumé canonique du serveur dans le groupe", async () => {
+        const { t, db } = await setup();
+        await db.prepare("ALTER TABLE t_ramadan_days ADD COLUMN capacity INTEGER").run();
+        await db.prepare("ALTER TABLE t_ramadan_days ADD COLUMN day_number INTEGER").run();
+        await db.prepare("UPDATE t_ramadan_days SET capacity=100, day_number=id").run();
+        await store.setGroup(db, "120363@g.us", "Equipe");
+        await t("propose_action").run({ kind: "day_set_capacity", payload: { day_number: 1, edition: 12, capacity: 5 } });
+        const q = (await db.prepare("SELECT group_jid, text FROM wa_outbox").all<any>()).results;
+        expect(q).toEqual([{ group_jid: "120363@g.us", text: "Proposition #1 : Fixer la capacité du jour 1 (édition 12, 2026-02-18) à 5 — répondez « #mrjar oui 1 » ou « #mrjar non 1 » dans 10 minutes." }]);
+    });
+    it("propose_action: pas de groupe => modèle prié d'annoncer, rien en outbox", async () => {
+        const { t, db } = await setup();
+        await db.prepare("ALTER TABLE t_ramadan_days ADD COLUMN capacity INTEGER").run();
+        await db.prepare("ALTER TABLE t_ramadan_days ADD COLUMN day_number INTEGER").run();
+        await db.prepare("UPDATE t_ramadan_days SET capacity=100, day_number=id").run();
+        const out = String(await t("propose_action").run({ kind: "day_set_capacity", payload: { day_number: 1, edition: 12, capacity: 5 } }));
+        expect(out).toContain("NON annoncée");
+        expect(((await db.prepare("SELECT COUNT(*) AS n FROM wa_outbox").first()) as any).n).toBe(0);
+    });
     it("propose_action invalide: erreur au modèle, aucune ligne", async () => {
         const { t, db } = await setup();
         await db.prepare("ALTER TABLE t_ramadan_days ADD COLUMN day_number INTEGER").run();
+        await db.prepare("ALTER TABLE t_ramadan_days ADD COLUMN capacity INTEGER").run();
         await expect(t("propose_action").run({ kind: "rm_rf", payload: {} })).rejects.toThrow(/action inconnue/);
-        await expect(t("propose_action").run({ kind: "day_set_open", payload: { day: 999, open: true } })).rejects.toThrow(/jour/);
+        await expect(t("propose_action").run({ kind: "day_set_open", payload: { day_number: 999, open: true } })).rejects.toThrow(/jour/);
         expect(((await db.prepare("SELECT COUNT(*) AS n FROM jarvis_actions").first()) as any).n).toBe(0);
     });
     it("propose_action respecte le niveau de l'acteur", async () => {
