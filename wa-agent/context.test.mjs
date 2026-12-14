@@ -159,3 +159,16 @@ test('sendRecorded: failed send keeps pre-recorded text, rethrows, no id', async
   await assert.rejects(sendRecorded({ send: async () => { throw new Error('x'); }, sent }, { group: G, text: 'zz' }));
   assert.ok(sent.hasText('zz'));
 });
+
+// ---- mot d'appel « hey jarvis » ----
+test('hey jarvis call phrase: hasTag', () => {
+  assert.equal(hasTag('hey jarvis go'), true);
+  assert.equal(hasTag('they jarvis'), false);
+});
+test('hey jarvis: group -> inbox; fromMe outside memory -> inbox, in sent -> ignore; untagged -> buffer', () => {
+  assert.equal(classifyMessage({ type: 'notify', m: msg({ text: 'hey jarvis go' }), ownJid: OWN, sent: createSentMemory() }).action, 'inbox');
+  assert.equal(classifyMessage({ type: 'notify', m: msg({ key: { fromMe: true }, text: 'hey jarvis oui' }), ownJid: OWN, sent: createSentMemory() }).action, 'inbox');
+  const sent = createSentMemory(); sent.recordText('hey jarvis oui');
+  assert.equal(classifyMessage({ type: 'notify', m: msg({ key: { fromMe: true }, text: 'hey jarvis oui' }), ownJid: OWN, sent }).action, 'ignore');
+  assert.equal(classifyMessage({ type: 'notify', m: msg({ text: 'salut' }), ownJid: OWN, sent: createSentMemory() }).action, 'buffer');
+});

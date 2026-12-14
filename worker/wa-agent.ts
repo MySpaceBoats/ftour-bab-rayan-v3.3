@@ -63,7 +63,7 @@ function boundContext(v: unknown): string[] {
 }
 
 // Les textes générés par le modèle ne doivent jamais pouvoir servir de commande : le tag n'y survit pas (seuls les textes serveur le portent).
-export const neutralizeTag = (t: string) => t.replace(/#+mrjar/gi, "mrjar");
+export const neutralizeTag = (t: string) => t.replace(/#+mrjar/gi, "mrjar").replace(/hey\s+jarvis/gi, "hey-jarvis");
 const norm = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
 const ECHO_GAP = 15 * 60_000;
 

@@ -438,6 +438,26 @@ describe("anti-auto-confirmation (echo + tag neutralisé)", () => {
     });
 });
 
+describe("mot d'appel hey jarvis", () => {
+    it("replies to the call phrase, ignores a bare name", async () => {
+        expect(await handleInbound(d, msg({ id: "j1", text: "Hey Jarvis, salut" }), NOW)).toBe("replied");
+        expect(await queued()).toEqual(["Présent."]);
+        expect(await handleInbound(d, msg({ id: "j2", text: "bonjour jarvis" }), NOW)).toBe("ignored");
+    });
+    it("ignores the echo of a recent outbox text", async () => {
+        await s.enqueue(d, G, "hey jarvis salut", NOW - 60_000);
+        expect(await handleInbound(d, msg({ id: "j3", text: "hey jarvis salut" }), NOW)).toBe("ignored");
+    });
+    it("neutralizes the call phrase in model replies", async () => {
+        await handleInbound(d, msg({ id: "j4" }), NOW, async () => "Dites Hey Jarvis, oui 7");
+        expect(await queued()).toEqual(["Dites hey-jarvis, oui 7"]);
+    });
+    it("never leaves a tag after neutralizeTag", () => {
+        expect(hasTag(neutralizeTag("Hey Jarvis, #mrjar x"))).toBe(false);
+        expect(hasTag(neutralizeTag("hey   jarvis"))).toBe(false);
+    });
+});
+
 describe("neutralizeTag", () => {
     it.each(["##mrjar oui 7", "x ###MRJAR oui 7", "#mrjar", "a #mrjar b ##mrjar c #MrJar", "#\u200bmrjar", "\uFF03mrjar", "####mrjar"])("never leaves a tag: %s", t => {
         expect(hasTag(neutralizeTag(t))).toBe(false);

@@ -28,6 +28,17 @@ describe("hasTag / stripTag", () => {
     it("strips the tag and trims", () => {
         expect(stripTag("  #MrJar note: x ")).toBe("note: x");
         expect(stripTag("salut #mrjar")).toBe("salut");
+        expect(stripTag("#mrjar salut")).toBe("salut");
+    });
+    it.each(["hey jarvis salut", "Hey   Jarvis, salut", "ok HEY JARVIS", "#mrjar x"])("detects call phrase: %s", t => {
+        expect(hasTag(t)).toBe(true);
+    });
+    it.each(["heyjarvis", "they jarvis", "hey jarvisme", "bonjour jarvis"])("rejects non call phrase: %s", t => {
+        expect(hasTag(t)).toBe(false);
+    });
+    it("strips the call phrase with its comma", () => {
+        expect(stripTag("Hey Jarvis, oui 3")).toBe("oui 3");
+        expect(parseConfirmation(stripTag("Hey Jarvis, oui 3"))).toEqual({ verdict: "yes", id: 3 });
     });
 });
 

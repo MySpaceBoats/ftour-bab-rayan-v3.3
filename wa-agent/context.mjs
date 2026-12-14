@@ -1,5 +1,5 @@
 // Tampon de contexte en mémoire (jamais écrit sur disque ni loggé). Pur, sans I/O.
-export const TAG = /(^|\s)#mrjar(?!\w)/i; // identique à worker/wa-core.ts
+export const TAG = /(^|\s)(?:#mrjar|hey\s+jarvis)(?!\w)[,:]?/i; // identique à worker/wa-core.ts
 export const hasTag = (text) => TAG.test(text);
 
 const MAX_TEXTS = 10, MAX_CHARS = 500, MAX_GROUPS = 20;

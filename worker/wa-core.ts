@@ -1,4 +1,4 @@
-const TAG = /(^|\s)#mrjar(?!\w)/i;
+const TAG = /(^|\s)(?:#mrjar|hey\s+jarvis)(?!\w)[,:]?/i;
 
 export function hasTag(text: string): boolean {
     return TAG.test(text);
