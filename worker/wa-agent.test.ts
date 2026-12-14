@@ -3,6 +3,7 @@ import type { D1Like } from "./gallery-d1";
 import { fakeWaDb } from "./wa-test-utils";
 import * as s from "./wa-store";
 import { proposeAction } from "./jarvis-actions";
+import { answerCommand } from "./jarvis";
 import { handleInbound, handleWaAgentRequest, type WaEnv } from "./wa-agent";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
@@ -263,9 +264,13 @@ describe("confirmation oui/non", () => {
         const fetchSpy = vi.fn(async () => new Response("{}", { status: 500 }));
         vi.stubGlobal("fetch", fetchSpy);
         try {
-            await handleInbound(d, { id: "k1", group: G, from: jid(SARA.phone), text: "#mrjar oui" }, NOW + 1000, undefined, undefined, { DB: d, OPENROUTER_API_KEY: "k" } as any);
-            await handleInbound(d, { id: "k2", group: G, from: jid(SARA.phone), text: "#mrjar non" }, NOW + 2000, undefined, undefined, { DB: d, OPENROUTER_API_KEY: "k" } as any);
+            const menv = { DB: d, OPENROUTER_API_KEY: "k", JARVIS_MODEL: "x/y" };
+            const real = (a: any) => answerCommand(menv, d, a, NOW + 1000);
+            await say(SARA.phone, "#mrjar oui", NOW + 1000, menv, real);
+            await say(SARA.phone, "#mrjar non", NOW + 2000, menv, real);
             expect(fetchSpy).not.toHaveBeenCalled();
+            await say(SARA.phone, "#mrjar quoi de neuf", NOW + 2500, menv, real);
+            expect(fetchSpy).toHaveBeenCalled();
         } finally { vi.unstubAllGlobals(); }
         const answer = noModel();
         await say(SARA.phone, "#mrjar oui mais attends", NOW + 3000, { DB: d }, answer);
@@ -285,6 +290,23 @@ describe("confirmation oui/non", () => {
         const st = await status(id);
         expect(st.status).toBe("failed");
         expect(st.result).toMatch(/GitHub 500/);
+    });
+
+    it("finishAction qui jette après run réussi: Fait quand même, action exécutée", async () => {
+        const id = await propose(SARA);
+        const orig = d.prepare.bind(d);
+        const err = vi.spyOn(console, "error").mockImplementation(() => {});
+        (d as any).prepare = (sql: string) => { if (/^UPDATE jarvis_actions SET status=\?, result=\?/.test(sql)) throw new Error("d1 down"); return orig(sql); };
+        await say(SARA.phone, "#mrjar oui", NOW + 1000, { DB: d });
+        (d as any).prepare = orig;
+        const q = await queued();
+        expect(q).toHaveLength(1);
+        expect(q[0]).toMatch(/^Fait : capacité fixée à 250/);
+        expect(q[0]).not.toContain("pas pu traiter");
+        expect(await cap(7)).toBe(250);
+        expect((await status(id)).status).toBe("done");
+        expect(err).toHaveBeenCalled();
+        err.mockRestore();
     });
 
     it("sans env: Échec exécution indisponible, action failed", async () => {

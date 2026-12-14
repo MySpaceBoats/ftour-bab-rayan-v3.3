@@ -16,21 +16,24 @@ type ExecEnv = GhEnv & { DB: D1Like };
 const clip = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 200);
 
 /** Confirmation déterministe (sans modèle) : claim, exécution, puis seulement ensuite le message « Fait ». */
-async function confirm(db: D1Like, actor: Actor, c: { verdict: "yes" | "no"; id?: number }, now: number, env?: ExecEnv): Promise<string> {
+async function confirm(db: D1Like, actor: Actor, c: { verdict: "yes" | "no"; id?: number }, now: number, env?: ExecEnv): Promise<{ text: string; executed: boolean }> {
     const who = { phone: actor.phone, level: actor.level };
+    const say = (text: string) => ({ text, executed: false });
     const id = c.id ?? (await pendingFor(db, actor.phone, now))[0]?.id;
-    if (c.verdict === "no") return id !== undefined && (await cancelAction(db, id, who, now)) ? "Annulé." : "Rien à annuler.";
-    if (id === undefined) return "Aucune action en attente.";
+    if (c.verdict === "no") return say(id !== undefined && (await cancelAction(db, id, who, now)) ? "Annulé." : "Rien à annuler.");
+    if (id === undefined) return say("Aucune action en attente.");
     const r = await claimForExecution(db, id, who, now);
-    if (!r.ok) return r.reason === "expired" ? "Cette action a expiré, redemande-la." : r.reason === "forbidden" ? "Seul l'auteur ou un admin peut confirmer." : "Aucune action en attente.";
-    const fail = async (msg: string) => { await finishAction(db, id, false, clip(msg), now); return "Échec : " + clip(msg); };
+    if (!r.ok) return say(r.reason === "expired" ? "Cette action a expiré, redemande-la." : r.reason === "forbidden" ? "Seul l'auteur ou un admin peut confirmer." : "Aucune action en attente.");
+    const fail = async (msg: string) => { await finishAction(db, id, false, clip(msg), now); return say("Échec : " + clip(msg)); };
     const def = Object.prototype.hasOwnProperty.call(ACTIONS, r.row.kind) ? ACTIONS[r.row.kind] : undefined;
     if (!def) return fail("action inconnue");
     if (!env) return fail("exécution indisponible");
     try {
         const result = clip(await def.run(env, JSON.parse(r.row.payload)));
-        await finishAction(db, id, true, result, now);
-        return "Fait : " + result;
+        // Exécution réelle faite : une erreur de journalisation ne doit jamais devenir un faux échec.
+        try { await finishAction(db, id, true, result, now); }
+        catch (e) { console.error("jarvis: finishAction a échoué après exécution", id, e); return { text: `Fait : ${result} (journal non enregistré)`, executed: true }; }
+        return { text: "Fait : " + result, executed: true };
     } catch (e) {
         return fail(e instanceof Error ? e.message : "erreur");
     }
@@ -75,9 +78,13 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
     const conf = parseConfirmation(stripTag(m.text));
     const run = (async () => {
         try {
-            const reply = conf
-                ? await confirm(db, actor, conf, now, env)
-                : await (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context) });
+            if (conf) {
+                const c = await confirm(db, actor, conf, now, env);
+                try { await store.enqueue(db, m.group, c.text, now); }
+                catch (e) { if (!c.executed) throw e; console.error("jarvis: enqueue du résultat a échoué après exécution", e); }
+                return;
+            }
+            const reply = await (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context) });
             if (reply) await store.enqueue(db, m.group, reply, now);
         } catch {
             try { await store.enqueue(db, m.group, FAILURE, now); } catch { /* never throw out of waitUntil */ }
