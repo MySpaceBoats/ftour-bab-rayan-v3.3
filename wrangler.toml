@@ -10,6 +10,8 @@ not_found_handling = "single-page-application"
 # Assistant IA: free OpenRouter models, tried in order (secret OPENROUTER_API_KEY via `wrangler secret put`)
 [vars]
 AI_MODELS = "openrouter/free"
+# Origine publique du Worker de production, appelée par l'agent WhatsApp (conteneur)
+WA_AGENT_API = "https://ftour-bab-rayan-v2.reda-sebbani-43b.workers.dev"
 
 [observability]
 [observability.logs]
@@ -22,10 +24,6 @@ invocation_logs = true
 # "*/5 * * * *": keep the WhatsApp container awake (worker/wa-container.ts)
 [triggers]
 crons = ["5 23 * * *", "*/5 * * * *"]
-
-[vars]
-# Origine publique du Worker de production, appelée par l'agent WhatsApp (conteneur)
-WA_AGENT_API = "https://ftour-bab-rayan-v2.reda-sebbani-43b.workers.dev"
 
 # Gallery: D1 (rows) + R2 (images)
 [[d1_databases]]
