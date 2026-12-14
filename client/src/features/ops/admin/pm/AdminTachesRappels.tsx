@@ -88,7 +88,7 @@ export default function AdminTachesRappels() {
                                     <p className="text-sm text-muted-foreground">{fmtDateTime(r.due_at)}</p>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    <Badge variant={r.status === "pending" ? "default" : "secondary"}>{r.status === "pending" ? "En attente" : r.status === "sent" ? "Envoyé" : "Annulé"}</Badge>
+                                    <Badge variant={r.status === "pending" ? "default" : "secondary"}>{r.status === "pending" ? "En attente" : r.status === "sent" ? "Mis en file" : "Annulé"}</Badge>
                                     {r.status === "pending" && (
                                         <Button size="sm" variant="ghost" disabled={busy} aria-label={`Annuler le rappel ${r.text}`} onClick={() => act({ action: "reminder:cancel", id: r.id }, "Rappel annulé")}>Annuler</Button>
                                     )}

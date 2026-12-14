@@ -56,6 +56,12 @@ describe("pm-store", () => {
         expect(ev[0]).toMatchObject({ ends_at: NOW + 2 * HOUR, notes: "n" });
     });
 
+    it("listEvents keeps in-progress events (ends_at >= fromMs) and drops finished ones", async () => {
+        await s.addEvent(d, { title: "en cours", starts_at: NOW - 2 * HOUR, ends_at: NOW + HOUR }, NOW);
+        await s.addEvent(d, { title: "fini", starts_at: NOW - 3 * HOUR, ends_at: NOW - HOUR }, NOW);
+        expect((await s.listEvents(d, NOW)).map(e => e.title)).toEqual(["en cours"]);
+    });
+
     it("every write adds one audit row", async () => {
         const n = await s.addNote(d, "n", "Reda", NOW);
         expect(await auditCount()).toBe(1);

@@ -84,7 +84,7 @@ export async function addEvent(db: D1Like, e: { title: string; starts_at: number
     return r!.id;
 }
 export async function listEvents(db: D1Like, fromMs: number): Promise<PmEvent[]> {
-    return (await db.prepare("SELECT id, title, starts_at, ends_at, notes, created_at FROM pm_events WHERE starts_at >= ? ORDER BY starts_at, id")
+    return (await db.prepare("SELECT id, title, starts_at, ends_at, notes, created_at FROM pm_events WHERE COALESCE(ends_at, starts_at) >= ? ORDER BY starts_at, id")
         .bind(fromMs).all<PmEvent>()).results;
 }
 export async function deleteEvent(db: D1Like, id: number, actor = "inconnu"): Promise<void> {

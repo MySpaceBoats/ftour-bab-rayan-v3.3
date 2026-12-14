@@ -31,6 +31,7 @@ export async function handlePmAdminRequest(request: Request, env: Env, cors: Rec
     const db = env.DB;
     const now = Date.now();
     const actor = `admin:${user.id ?? user.email ?? "inconnu"}`;
+    let what: string = request.method;
 
     try {
         if (request.method === "GET") {
@@ -50,6 +51,7 @@ export async function handlePmAdminRequest(request: Request, env: Env, cors: Rec
             b = parsed as Record<string, unknown>;
         } catch { return json({ error: "JSON invalide" }, 400); }
 
+        if (isStr(b.action)) what = b.action;
         switch (b.action) {
             case "note:add": await store.addNote(db, b.text as string, actor, now); break;
             case "note:delete": await store.deleteNote(db, id(b.id), actor); break;
@@ -72,6 +74,7 @@ export async function handlePmAdminRequest(request: Request, env: Env, cors: Rec
         return json({ ok: true });
     } catch (e) {
         if (e instanceof BadRequest || (e instanceof Error && VALIDATION.has(e.message))) return json({ error: (e as Error).message }, 400);
+        console.error("[pm-admin] failed", what, e);
         return json({ error: "Erreur serveur" }, 500);
     }
 }

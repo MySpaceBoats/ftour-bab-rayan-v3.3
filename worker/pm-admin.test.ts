@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { D1Like } from "./gallery-d1";
 import { fakeWaDb } from "./wa-test-utils";
 import { handlePmAdminRequest } from "./pm-admin";
@@ -47,6 +47,27 @@ describe("handlePmAdminRequest", () => {
         expect((await post({ action: "reminder:add", text: "x", due: "demain" }))!.status).toBe(400);
         expect((await post({ action: "reminder:add", text: "x" }))!.status).toBe(400);
         expect((await get()).reminders).toEqual([]);
+    });
+
+    it("unexpected errors are logged without body or token and return 500", async () => {
+        const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            const broken = { prepare: () => { throw new Error("db down"); } } as unknown as D1Like;
+            const r = await handlePmAdminRequest(
+                new Request("https://x.test/api/pm-admin", { method: "POST", headers: { Authorization: "Bearer SECRET-TOKEN-123" }, body: JSON.stringify({ action: "note:add", text: "SECRET-BODY-456" }) }),
+                { DB: broken } as any,
+                {},
+                async () => ({ role: "admin", id: 7 }),
+            );
+            expect(r!.status).toBe(500);
+            expect(await r!.json()).toEqual({ error: "Erreur serveur" });
+            expect(spy).toHaveBeenCalled();
+            expect(spy.mock.calls[0][0]).toBe("[pm-admin] failed");
+            expect(spy.mock.calls[0][1]).toBe("note:add");
+            const logged = spy.mock.calls.flat().map(a => (a instanceof Error ? a.message + (a.stack ?? "") : String(a))).join(" ");
+            expect(logged).not.toContain("SECRET-TOKEN-123");
+            expect(logged).not.toContain("SECRET-BODY-456");
+        } finally { spy.mockRestore(); }
     });
 
     it("validation errors map to 400 with message", async () => {
