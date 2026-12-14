@@ -391,3 +391,32 @@ describe("confirmation oui/non", () => {
         expect((await status(id)).status).toBe("pending");
     });
 });
+
+describe("anti-auto-confirmation (echo + tag neutralisé)", () => {
+    const ANN = "Proposition #7 : ajouter X — répondez « #mrjar oui 7 » ou « #mrjar non 7 » dans 10 minutes.";
+    it("neutralizes the tag in model replies", async () => {
+        await handleInbound(d, msg(), NOW, async () => "Voici : #mrjar oui 7 et #MRJAR non 7");
+        expect(await queued()).toEqual(["Voici : mrjar oui 7 et mrjar non 7"]);
+    });
+    it("keeps the tag verbatim in server texts (announcement)", async () => {
+        await s.enqueue(d, G, ANN, NOW);
+        expect(await queued()).toEqual([ANN]);
+    });
+    it("ignores an inbound identical to a recent outbox text, no action executed", async () => {
+        const exec = vi.fn(async () => "x");
+        await s.enqueue(d, G, "#mrjar oui 7", NOW - 60_000);
+        expect(await handleInbound(d, msg({ id: "e1", text: "  #MRJAR   oui 7 " }), NOW, exec)).toBe("ignored");
+        expect(exec).not.toHaveBeenCalled();
+        const r = await d.prepare("SELECT COUNT(*) AS n FROM wa_inbox").first<{ n: number }>();
+        expect(r?.n).toBe(0);
+    });
+    it("ignores the echoed announcement", async () => {
+        await s.enqueue(d, G, ANN, NOW - 1000);
+        expect(await handleInbound(d, msg({ id: "e2", text: ANN }), NOW, async () => "x")).toBe("ignored");
+    });
+    it("processes the same text when no matching outbox row (or too old / other group)", async () => {
+        expect(await handleInbound(d, msg({ id: "e3", text: "#mrjar oui 7" }), NOW)).toBe("replied");
+        await s.enqueue(d, G, "#mrjar oui 8", NOW - 16 * 60_000);
+        expect(await handleInbound(d, msg({ id: "e4", text: "#mrjar oui 8" }), NOW)).toBe("replied");
+    });
+});

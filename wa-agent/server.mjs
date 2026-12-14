@@ -10,7 +10,7 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import { authSnapshot } from './auth-hash.mjs';
 import { deliverBatch } from './deliver.mjs';
-import { classifyMessage, createSentMemory, normalizeOwnJid, pushContext, takeContext } from './context.mjs';
+import { classifyMessage, createSentMemory, normalizeOwnJid, pushContext, sendRecorded, takeContext } from './context.mjs';
 
 const { API, SECRET } = process.env;
 const AUTH = '/tmp/wa-auth';
@@ -92,10 +92,9 @@ async function connect() {
     }
   });
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (type !== 'notify') return;
     const ownJid = normalizeOwnJid(sock.user?.id);
     for (const m of messages) {
-      const r = classifyMessage({ m, ownJid, sent });
+      const r = classifyMessage({ type, m, ownJid, sent });
       if (r.action === 'buffer') pushContext(buffers, r.group, r.text);
       else if (r.action === 'inbox') {
         const { id, group, from, text } = r.payload;
@@ -114,12 +113,7 @@ async function loop() {
     try {
       const { messages } = await call('/claim', 'POST', {});
       await deliverBatch({
-        send: async (m) => {
-          sent.recordText(m.text); // avant l'envoi : l'upsert peut arriver avant que sendMessage ne résolve
-          const res = await sock.sendMessage(m.group, { text: m.text });
-          sent.recordId(res?.key?.id);
-          return res;
-        },
+        send: (m) => sendRecorded({ send: (g, c) => sock.sendMessage(g, c), sent }, m),
         report: (b) => call('/sent', 'POST', b),
         sleep: wait,
         log: console.error,

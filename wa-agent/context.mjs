@@ -16,7 +16,20 @@ export const takeContext = (buffers, group) => [...(buffers.get(group) ?? [])];
 
 // ---- Anti-boucle : mémoire des envois de Jarvis (ids + textes normalisés), TTL + taille bornée ----
 export const normText = (t) => String(t ?? '').trim().replace(/\s+/g, ' ');
-export const normalizeOwnJid = (id) => { const n = String(id ?? '').split('@')[0].split(':')[0]; return n ? `${n}@s.whatsapp.net` : ''; };
+// Seul un JID téléphone (@s.whatsapp.net) est accepté : un LID donnerait un `from` que le Worker ne sait pas autoriser (fail closed).
+export const normalizeOwnJid = (id) => {
+  const [user, server] = String(id ?? '').split('@');
+  const n = user.split(':')[0];
+  return n && server === 's.whatsapp.net' ? `${n}@s.whatsapp.net` : '';
+};
+
+// Ordre d'envoi : texte enregistré AVANT sock.sendMessage (l'upsert peut arriver avant que l'appel ne résolve), id APRÈS.
+export async function sendRecorded({ send, sent }, m) {
+  sent.recordText(m.text);
+  const res = await send(m.group, { text: m.text });
+  sent.recordId(res?.key?.id);
+  return res;
+}
 
 export function createSentMemory({ ttlMs = 600_000, max = 200, now = Date.now } = {}) {
   const ids = new Map(), texts = new Map(); // Map garde l'ordre d'insertion : le plus ancien en tête
@@ -32,7 +45,9 @@ export function createSentMemory({ ttlMs = 600_000, max = 200, now = Date.now } 
 
 // Décision pure pour un message entrant : ignore | buffer (contexte) | inbox (vers le Worker).
 // Un message fromMe n'est accepté que s'il est tagué ET absent de la mémoire des envois de Jarvis (jamais d'auto-confirmation).
-export function classifyMessage({ m, ownJid, sent }) {
+export function classifyMessage({ type, m, ownJid, sent }) {
+  // Ne jamais sauter ce filtre : seuls les 'notify' sont des messages live ; 'append' = historique/synchro, rejouerait d'anciennes commandes (dont des fromMe).
+  if (type !== 'notify') return { action: 'ignore' };
   const group = m?.key?.remoteJid ?? '';
   const id = m?.key?.id;
   if (!group.endsWith('@g.us') || !id) return { action: 'ignore' };

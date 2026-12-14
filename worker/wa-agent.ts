@@ -61,6 +61,11 @@ function boundContext(v: unknown): string[] {
     return v.filter((x): x is string => typeof x === "string").slice(-10).map(x => x.slice(0, 500));
 }
 
+// Les textes générés par le modèle ne doivent jamais pouvoir servir de commande : le tag n'y survit pas (seuls les textes serveur le portent).
+export const neutralizeTag = (t: string) => t.replace(/#mrjar/gi, "mrjar");
+const norm = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
+const ECHO_GAP = 15 * 60_000;
+
 const REFUSAL = "Désolé, ce numéro n'est pas autorisé à me donner des ordres.";
 const REFUSAL_GAP = 10 * 60_000;
 
@@ -79,6 +84,11 @@ function normalizeGroups(list: unknown[]): { jid: string; name: string }[] {
 export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?: AnswerFn, waitUntil?: WaitUntil, env?: ExecEnv): Promise<"ignored" | "duplicate" | "refused" | "replied"> {
     const group = await store.getGroup(db);
     if (!group || group.jid !== m.group || !hasTag(m.text)) return "ignored";
+    // Écho d'un envoi de Jarvis (même groupe, 15 dernières minutes) : jamais une commande, même tagué.
+    const recentOut = await db.prepare("SELECT text FROM wa_outbox WHERE group_jid=? AND created_at > ? ORDER BY id DESC LIMIT 100")
+        .bind(m.group, now - ECHO_GAP).all<{ text: string }>();
+    const nt = norm(m.text);
+    if (recentOut.results.some(r => norm(r.text) === nt)) return "ignored";
     const phone = phoneFromJid(m.from);
     const id = await store.recordInbox(db, { waId: m.id, groupJid: m.group, phone, text: m.text }, now);
     if (id === null) return "duplicate";
@@ -100,7 +110,7 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
                 return;
             }
             const reply = await (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context) });
-            if (reply) await store.enqueue(db, m.group, reply, now);
+            if (reply) await store.enqueue(db, m.group, neutralizeTag(reply), now);
         } catch {
             try { await store.enqueue(db, m.group, FAILURE, now); } catch { /* never throw out of waitUntil */ }
         }
