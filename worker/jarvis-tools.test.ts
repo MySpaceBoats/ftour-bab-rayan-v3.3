@@ -34,7 +34,7 @@ const keys = (v: unknown, out: string[] = []): string[] => {
 describe("jarvisTools", () => {
     it("expose exactement les outils attendus", async () => {
         const { tools } = await setup();
-        expect(tools.map(x => x.name).sort()).toEqual(["chiffres", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list"]);
+        expect(tools.map(x => x.name).sort()).toEqual(["chiffres", "db_schema", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list"]);
     });
     it("note_add écrit avec author = actor.name", async () => {
         const { t, db } = await setup();
@@ -168,9 +168,20 @@ describe("jarvisTools", () => {
         await expect(t("propose_action").run({ kind: "day_set_open", payload: { day_number: 999, open: true } })).rejects.toThrow(/jour/);
         expect(((await db.prepare("SELECT COUNT(*) AS n FROM jarvis_actions").first()) as any).n).toBe(0);
     });
-    it("admin: 14 outils, écritures comprises", async () => {
+    it("admin: 16 outils, écritures comprises", async () => {
         const { tools } = await setup();
-        expect(tools.map(t => t.name).sort()).toEqual(["chiffres", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list"]);
+        expect(tools.map(t => t.name).sort()).toEqual(["chiffres", "db_schema", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list"]);
+    });
+    it("query_db et db_schema : admin seulement", async () => {
+        const { t, db } = await setup();
+        expect(READ_ONLY_TOOLS).not.toContain("query_db");
+        expect(READ_ONLY_TOOLS).not.toContain("db_schema");
+        const names = jarvisTools(db, { ...actor, level: "member" }, NOW).map(x => x.name);
+        expect(names).not.toContain("query_db");
+        expect(names).not.toContain("db_schema");
+        expect(JSON.parse((await t("query_db").run({ sql: "SELECT COUNT(*) AS n FROM t_volunteers" })) as string)).toEqual([{ n: 5 }]);
+        await expect(t("query_db").run({ sql: "SELECT * FROM wa_state" })).rejects.toThrow();
+        expect(await t("db_schema").run({})).toContain("donations_v2");
     });
     it("member: seulement les lectures, aucun outil d'écriture", async () => {
         const { db } = await setup();
