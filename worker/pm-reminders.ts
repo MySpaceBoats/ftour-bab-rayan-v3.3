@@ -24,12 +24,14 @@ export async function sendDueReminders(db: D1Like, now: number): Promise<number>
         try {
             await enqueue(db, group.jid, `Rappel : ${r.text}`, now);
             n++;
-        } catch {
+        } catch (e) {
+            console.error("[pm-reminders] enqueue failed", r.id, e);
             // Release the claim so the next tick retries; keep going with the others.
             try {
                 await db.prepare("UPDATE pm_reminders SET status='pending', sent_at=NULL WHERE id=? AND status='sent'").bind(r.id).run();
-            } catch {
-                /* nothing more to do; surfaced by the stuck row */
+            } catch (e2) {
+                // At-most-once: if the release fails too (or the Worker dies between claim and enqueue), the reminder is lost.
+                console.error("[pm-reminders] release failed", r.id, e2);
             }
         }
     }

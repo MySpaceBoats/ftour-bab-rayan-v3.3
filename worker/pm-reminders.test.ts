@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeWaDb } from "./wa-test-utils";
 import { setGroup } from "./wa-store";
 import { addReminder, cancelReminder, listReminders } from "./pm-store";
@@ -71,5 +71,25 @@ describe("sendDueReminders", () => {
         expect(await sendDueReminders(db, NOW)).toBe(1);
         expect(await sendDueReminders(db, NOW)).toBe(0);
         expect((await outbox(real)).map(o => o.text)).toEqual(["Rappel : B", "Rappel : A"]);
+    });
+    it("si le release échoue aussi : deux logs d'erreur, pas d'exception", async () => {
+        const real = fakeWaDb();
+        await setGroup(real, "g@g.us", "Equipe");
+        await addReminder(real, { text: "A", due_at: NOW - 1 }, NOW - 10);
+        const db = {
+            ...real,
+            prepare: (q: string) => {
+                if (q.includes("INSERT INTO wa_outbox")) throw new Error("boom");
+                if (q.includes("SET status='pending'")) throw new Error("boom2");
+                return real.prepare(q);
+            },
+        } as typeof real;
+        const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+        try {
+            expect(await sendDueReminders(db, NOW)).toBe(0);
+            expect(spy.mock.calls.map(c => c[0])).toEqual(["[pm-reminders] enqueue failed", "[pm-reminders] release failed"]);
+        } finally {
+            spy.mockRestore();
+        }
     });
 });
