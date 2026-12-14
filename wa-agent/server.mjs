@@ -10,6 +10,7 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import { authSnapshot } from './auth-hash.mjs';
 import { deliverBatch } from './deliver.mjs';
+import { hasTag, pushContext, takeContext } from './context.mjs';
 
 const { API, SECRET } = process.env;
 const AUTH = '/tmp/wa-auth';
@@ -20,6 +21,7 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 let sock = null, pushTimer = null, lastHash = '', restored = false;
 let state = { status: 'starting', qr: null, phone: null, groups: undefined };
 let loggedOut = false;
+const buffers = new Map(); // contexte par groupe, en mémoire seulement
 
 async function call(path, method = 'POST', body) {
   const res = await fetch(`${API}/api/wa-agent${path}`, {
@@ -97,7 +99,9 @@ async function connect() {
       if (!text) continue;
       const alt = String(m.key.participantAlt ?? '');
       const from = alt.endsWith('@s.whatsapp.net') ? alt : m.key.participant ?? '';
-      try { await call('/inbox', 'POST', { id: m.key.id, group, from, text }); } catch (e) { console.error('inbox :', e.message); }
+      if (!hasTag(text)) { pushContext(buffers, group, text); continue; } // sans tag : jamais envoyé au Worker
+      try { await call('/inbox', 'POST', { id: m.key.id, group, from, text, context: takeContext(buffers, group) }); } catch (e) { console.error('inbox :', e.message); }
+      pushContext(buffers, group, text);
     }
   });
 }
