@@ -179,12 +179,12 @@ describe("confirmation oui/non", () => {
     const cap = async (id: number) => ((await d.prepare("SELECT capacity FROM t_ramadan_days WHERE id=?").bind(id).first()) as any).capacity;
     const status = async (id: number) => ((await d.prepare("SELECT status, result FROM jarvis_actions WHERE id=?").bind(id).first()) as any);
     const propose = (author: { phone: string; level: "member" | "admin" }, now = NOW) =>
-        proposeAction(d, { kind: "day_set_capacity", payload: { day: 7, capacity: 250 }, summary: "Fixer la capacité du jour 12 à 250", author }, now);
+        proposeAction(d, { kind: "day_set_capacity", payload: { day_number: 12, capacity: 250 }, summary: "Fixer la capacité du jour 12 à 250", author }, now);
     const noModel = () => vi.fn(async () => "MODEL");
 
     beforeEach(async () => {
-        await d.prepare("CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY, day_number INTEGER, capacity INTEGER, is_open INTEGER, updated_at TEXT)").run();
-        await d.prepare("INSERT INTO t_ramadan_days VALUES (7,12,100,1,NULL)").run();
+        await d.prepare("CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY, day_number INTEGER, date TEXT, capacity INTEGER, registered_count INTEGER, is_open INTEGER, updated_at TEXT)").run();
+        await d.prepare("INSERT INTO t_ramadan_days VALUES (7,12,'2027-02-28',100,0,1,NULL)").run();
         await s.addMember(d, { phone: SARA.phone, name: "Sara", level: "member" });
         await s.addMember(d, { phone: OMAR.phone, name: "Omar", level: "member" });
     });
@@ -205,11 +205,64 @@ describe("confirmation oui/non", () => {
         } finally { vi.unstubAllGlobals(); }
     });
 
-    it("sans id: cible l'action en attente la plus récente de l'expéditeur", async () => {
+    it("sans id avec un seul pending: l'exécute", async () => {
+        const a = await propose(SARA);
+        await say(SARA.phone, "#mrjar oui", NOW + 1000, { DB: d });
+        expect((await status(a)).status).toBe("done");
+    });
+
+    it("sans id avec plusieurs pending: rien exécuté, demande l'id avec la liste", async () => {
         const a = await propose(SARA), b = await propose(SARA);
-        await say(SARA.phone, "#mrjar ok oui", NOW + 1000, { DB: d });
+        await say(SARA.phone, "#mrjar oui", NOW + 1000, { DB: d });
+        const q = await queued();
+        expect(q).toHaveLength(1);
+        expect(q[0]).toContain("Plusieurs actions en attente : précisez l'id (ex. « #mrjar oui ");
+        expect(q[0]).toContain(`#${a} : Fixer la capacité du jour 12 à 250`);
+        expect(q[0]).toContain(`#${b} : `);
         expect((await status(a)).status).toBe("pending");
-        expect((await status(b)).status).toBe("done");
+        expect((await status(b)).status).toBe("pending");
+        expect(await cap(7)).toBe(100);
+        await say(SARA.phone, "#mrjar non", NOW + 2000, { DB: d });
+        expect((await queued())[1]).toContain("Plusieurs actions en attente");
+        expect((await status(a)).status).toBe("pending");
+        expect((await status(b)).status).toBe("pending");
+    });
+
+    it("oui <id> exécute la bonne action parmi plusieurs", async () => {
+        const a = await propose(SARA), b = await propose(SARA);
+        await say(SARA.phone, `#mrjar oui ${a}`, NOW + 1000, { DB: d });
+        expect((await status(a)).status).toBe("done");
+        expect((await status(b)).status).toBe("pending");
+        await say(SARA.phone, `#mrjar non ${b}`, NOW + 2000, { DB: d });
+        expect((await status(b)).status).toBe("cancelled");
+    });
+
+    it("admin rétrogradé: ne peut pas confirmer son site_pr, reste pending", async () => {
+        const id = await proposeAction(d, { kind: "site_pr", payload: { title: "t", files: [{ path: "a.md", content: "x" }] }, summary: "Ouvrir une PR", author: { phone: SARA.phone, level: "admin" } }, NOW);
+        const f = vi.fn(); vi.stubGlobal("fetch", f);
+        try {
+            await say(SARA.phone, `#mrjar oui ${id}`, NOW + 1000, { DB: d, GITHUB_TOKEN: "tok", GITHUB_REPO: "o/r" });
+            expect(await queued()).toEqual(["Réservé aux admins."]);
+            expect((await status(id)).status).toBe("pending");
+            expect(f).not.toHaveBeenCalled();
+        } finally { vi.unstubAllGlobals(); }
+    });
+
+    it("finishAction qui jette dans fail: message Échec, pas le générique", async () => {
+        const id = await propose(SARA);
+        await d.prepare("DROP TABLE t_ramadan_days").run();
+        const orig = d.prepare.bind(d);
+        const err = vi.spyOn(console, "error").mockImplementation(() => {});
+        (d as any).prepare = (sql: string) => { if (/^UPDATE jarvis_actions SET status=\?, result=\?/.test(sql)) throw new Error("d1 down"); return orig(sql); };
+        await say(SARA.phone, "#mrjar oui", NOW + 1000, { DB: d });
+        (d as any).prepare = orig;
+        const q = await queued();
+        expect(q).toHaveLength(1);
+        expect(q[0]).toMatch(/^Échec : /);
+        expect(q[0]).not.toContain("pas pu traiter");
+        expect(err).toHaveBeenCalled();
+        err.mockRestore();
+        void id;
     });
 
     it("un membre non auteur est refusé avec un id, l'action reste pending", async () => {

@@ -19,20 +19,35 @@ const clip = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 200);
 async function confirm(db: D1Like, actor: Actor, c: { verdict: "yes" | "no"; id?: number }, now: number, env?: ExecEnv): Promise<{ text: string; executed: boolean }> {
     const who = { phone: actor.phone, level: actor.level };
     const say = (text: string) => ({ text, executed: false });
-    const id = c.id ?? (await pendingFor(db, actor.phone, now))[0]?.id;
+    let id = c.id;
+    if (id === undefined) {
+        const pend = await pendingFor(db, actor.phone, now);
+        if (pend.length > 1) {
+            const list = pend.slice(0, 5).map(p => `#${p.id} : ${clip(p.summary).slice(0, 80)}`).join("\n");
+            return say(`Plusieurs actions en attente : précisez l'id (ex. « #mrjar ${c.verdict === "yes" ? "oui" : "non"} ${pend[0].id} »).\n${list}`);
+        }
+        id = pend[0]?.id;
+    }
     if (c.verdict === "no") return say(id !== undefined && (await cancelAction(db, id, who, now)) ? "Annulé." : "Rien à annuler.");
     if (id === undefined) return say("Aucune action en attente.");
+    // Niveau revérifié avant le claim (l'auteur a pu être rétrogradé depuis la proposition) : l'action reste pending.
+    const pre = await db.prepare("SELECT kind FROM jarvis_actions WHERE id=? AND status='pending'").bind(id).first<{ kind: string }>();
+    if (pre && Object.prototype.hasOwnProperty.call(ACTIONS, pre.kind) && ACTIONS[pre.kind].minLevel === "admin" && actor.level !== "admin") return say("Réservé aux admins.");
     const r = await claimForExecution(db, id, who, now);
     if (!r.ok) return say(r.reason === "expired" ? "Cette action a expiré, redemande-la." : r.reason === "forbidden" ? "Seul l'auteur ou un admin peut confirmer." : "Aucune action en attente.");
-    const fail = async (msg: string) => { await finishAction(db, id, false, clip(msg), now); return say("Échec : " + clip(msg)); };
+    const done = id;
+    const fail = async (msg: string) => {
+        try { await finishAction(db, done, false, clip(msg), now); } catch (e) { console.error("jarvis: finishAction(échec) a échoué", done, e); }
+        return say("Échec : " + clip(msg));
+    };
     const def = Object.prototype.hasOwnProperty.call(ACTIONS, r.row.kind) ? ACTIONS[r.row.kind] : undefined;
     if (!def) return fail("action inconnue");
     if (!env) return fail("exécution indisponible");
     try {
         const result = clip(await def.run(env, JSON.parse(r.row.payload)));
         // Exécution réelle faite : une erreur de journalisation ne doit jamais devenir un faux échec.
-        try { await finishAction(db, id, true, result, now); }
-        catch (e) { console.error("jarvis: finishAction a échoué après exécution", id, e); return { text: `Fait : ${result} (journal non enregistré)`, executed: true }; }
+        try { await finishAction(db, done, true, result, now); }
+        catch (e) { console.error("jarvis: finishAction a échoué après exécution", done, e); return { text: `Fait : ${result} (journal non enregistré)`, executed: true }; }
         return { text: "Fait : " + result, executed: true };
     } catch (e) {
         return fail(e instanceof Error ? e.message : "erreur");
