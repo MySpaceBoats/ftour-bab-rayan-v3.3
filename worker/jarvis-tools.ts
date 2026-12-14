@@ -80,7 +80,6 @@ function buildTools(db: D1Like, actor: Actor, now: number, chat?: string): Tool[
     const NO_CHAT = "Aucune conversation précisée : l'historique n'est lisible que depuis une conversation WhatsApp.";
     const hist = async (read: () => Promise<string>) => ((await read()) || "Aucun message trouvé.");
     const off = async () => (!chat ? NO_CHAT : (await chatStatus(db, chat, now)).enabled ? null : OFF);
-    const enabled = async () => !!chat && (await chatStatus(db, chat, now)).enabled;
     return [
         { name: "note_add", description: "Ajoute une note au projet.", parameters: obj({ text: str("texte de la note") }, ["text"]),
             run: async a => ({ id: await addNote(db, a.text, who, now) }) },
