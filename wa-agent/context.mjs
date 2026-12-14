@@ -97,6 +97,23 @@ export function historyEntry({ type, m, ownJid, sent, disabledChats }) {
     const alt = String(m.key.participantAlt ?? '');
     from = alt.endsWith('@s.whatsapp.net') ? alt : m.key.participant ?? '';
   } else from = peer;
-  const secs = Number(m.messageTimestamp);
-  return { id, chat, from, name: String(m.pushName ?? '').slice(0, 80), text, ts: Number.isFinite(secs) && secs > 0 ? secs * 1000 : Date.now() };
+  return { id, chat, from, name: String(m.pushName ?? '').slice(0, 80), text, ts: toMillis(m.messageTimestamp) ?? Date.now() };
+}
+
+// messageTimestamp Baileys (secondes : number, string ou Long) -> ms ; null si absent/invalide.
+export function toMillis(t) {
+  const secs = typeof t?.toNumber === 'function' ? t.toNumber() : Number(t);
+  return Number.isFinite(secs) && secs > 0 ? secs * 1000 : null;
+}
+
+// Récupération du passé (messaging-history.set) : mêmes règles que historyEntry, avec l'horodatage ORIGINAL (jamais « maintenant »).
+// Les messages fromMe passés sont ignorés : la mémoire des envois de Jarvis (10 min) ne couvre pas le passé, impossible de distinguer une réponse de Jarvis.
+export function historySyncEntries({ messages, ownJid, sent, disabledChats }) {
+  const out = [];
+  for (const m of messages ?? []) {
+    if (!m?.key || m.key.fromMe || toMillis(m.messageTimestamp) === null) continue;
+    const e = historyEntry({ type: 'notify', m, ownJid, sent, disabledChats });
+    if (e) out.push(e);
+  }
+  return out;
 }

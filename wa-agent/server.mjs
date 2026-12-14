@@ -10,7 +10,7 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import { authSnapshot } from './auth-hash.mjs';
 import { deliverBatch } from './deliver.mjs';
-import { classifyMessage, createSentMemory, historyEntry, normalizeOwnJid, pushContext, sendRecorded, takeContext } from './context.mjs';
+import { classifyMessage, createSentMemory, historyEntry, historySyncEntries, normalizeOwnJid, pushContext, sendRecorded, takeContext } from './context.mjs';
 
 const { API, SECRET } = process.env;
 const AUTH = '/tmp/wa-auth';
@@ -49,6 +49,20 @@ async function refreshHistoryChats() {
   catch (e) { console.error('history-chats :', e.message); if (Date.now() - historyOkAt > 60_000) disabledChats = new Set(); } // échec : après 60 s on vide le pré-filtre et on poste, le Worker tranche
 }
 
+// File de récupération du passé : un seul consommateur, 50 ms entre deux POST.
+const historyQueue = [];
+let draining = false;
+async function drainHistory() {
+  if (draining) return;
+  draining = true;
+  try {
+    for (let h; (h = historyQueue.shift()); ) {
+      try { await call('/history', 'POST', h); } catch (e) { console.error('history sync :', e.message); }
+      await wait(50);
+    }
+  } finally { draining = false; }
+}
+
 // ---- Session ----
 async function restoreAuth() {
   rmSync(AUTH, { recursive: true, force: true });
@@ -75,7 +89,7 @@ setInterval(pushAuth, 30_000);
 async function connect() {
   const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH);
   const { version } = await fetchLatestBaileysVersion();
-  sock = makeWASocket({ version, auth, logger, browser: Browsers.macOS('Chrome'), markOnlineOnConnect: false, syncFullHistory: false });
+  sock = makeWASocket({ version, auth, logger, browser: Browsers.macOS('Desktop'), markOnlineOnConnect: false, syncFullHistory: true });
   sock.ev.on('creds.update', async () => { await saveCreds(); schedulePush(); });
   sock.ev.on('connection.update', async (u) => {
     if (u.qr) await pushState({ status: 'qr', qr: await QRCode.toDataURL(u.qr, { margin: 1, width: 280 }), phone: null });
@@ -98,6 +112,13 @@ async function connect() {
       await pushState({ status: 'reconnecting', qr: null });
       setTimeout(() => connect().catch((e) => console.error('reconnexion :', e.message)), 3000);
     }
+  });
+  // Passé : WhatsApp n'envoie l'historique qu'au jumelage (nouveau QR). Posté en différé, séquentiel + pause : pas de rafale vers D1. Perte acceptée.
+  sock.ev.on('messaging-history.set', ({ messages }) => {
+    const entries = historySyncEntries({ messages, ownJid: normalizeOwnJid(sock.user?.id), sent, disabledChats });
+    log('historique reçu :', entries.length, 'messages texte');
+    for (const h of entries) historyQueue.push(h);
+    drainHistory();
   });
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     const ownJid = normalizeOwnJid(sock.user?.id);

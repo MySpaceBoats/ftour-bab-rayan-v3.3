@@ -613,6 +613,18 @@ describe("historique", () => {
         expect(await disabledChats(d)).toEqual([]);
     });
 
+    it("history sync: old timestamp kept, re-delivery idempotent, future clamped", async () => {
+        const OLD = NOW - 400 * 86_400_000;
+        const body = { id: "old1", chat: G, from: OK, text: "ancien", ts: OLD };
+        expect(await (await hist(body)).json()).toEqual({ result: "stored" });
+        expect(await (await hist(body)).json()).toEqual({ result: "ignored" });
+        expect(await histCount()).toBe(1);
+        expect((await d.prepare("SELECT ts FROM wa_history WHERE wa_id='old1'").first<{ ts: number }>())!.ts).toBe(OLD);
+        const before = Date.now();
+        await hist({ ...body, id: "fut", ts: before + 86_400_000 });
+        expect((await d.prepare("SELECT ts FROM wa_history WHERE wa_id='fut'").first<{ ts: number }>())!.ts).toBeLessThan(before + 3_600_000);
+    });
+
     it("works with the hey jarvis trigger", async () => {
         await handleInbound(d, msg({ id: "h1", text: "hey jarvis historique off" }), NOW);
         expect(await disabledChats(d)).toEqual([G]);

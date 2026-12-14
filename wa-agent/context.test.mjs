@@ -212,3 +212,39 @@ test('historyEntry: ts from seconds, name capped at 80', () => {
   assert.equal(he({ m: { ...msg(), messageTimestamp: 1_800_000_000 } }).ts, 1_800_000_000_000);
   assert.equal(he({ m: { ...msg(), pushName: 'n'.repeat(200) } }).name.length, 80);
 });
+
+// ---- historySyncEntries : récupération du passé (messaging-history.set) ----
+import { historySyncEntries, toMillis } from './context.mjs';
+const hs = (messages, o = {}) => historySyncEntries({ messages, ownJid: OWN, sent: o.sent ?? createSentMemory(), disabledChats: o.hc ?? HC });
+const old = (o = {}) => ({ ...msg(o), messageTimestamp: o.ts ?? 1_700_000_000 });
+test('toMillis: number, Long-like, string, invalid', () => {
+  assert.equal(toMillis(1_700_000_000), 1_700_000_000_000);
+  assert.equal(toMillis({ toNumber: () => 1_700_000_000 }), 1_700_000_000_000);
+  assert.equal(toMillis('1700000000'), 1_700_000_000_000);
+  for (const v of [undefined, null, 0, -5, 'x', NaN]) assert.equal(toMillis(v), null);
+});
+test('historySyncEntries: keeps original ts and wa id', () => {
+  const r = hs([old({ key: { id: 'OLD1' } })]);
+  assert.equal(r.length, 1);
+  assert.equal(r[0].id, 'OLD1'); assert.equal(r[0].ts, 1_700_000_000_000); assert.equal(r[0].chat, G);
+});
+test('historySyncEntries: no timestamp -> skipped (never stamped "now")', () => {
+  assert.deepEqual(hs([msg()]), []);
+});
+test('historySyncEntries: skips non-text, disabled chats, groups-less/lid-less, no id', () => {
+  const hc = new Set([G]);
+  assert.deepEqual(hs([old()], { hc }), []);
+  assert.deepEqual(hs([{ ...old(), message: { imageMessage: {} } }]), []);
+  assert.deepEqual(hs([old({ key: { remoteJid: '555@lid' } })]), []);
+  assert.deepEqual(hs([old({ key: { id: undefined } })]), []);
+  assert.deepEqual(hs([null, undefined, {}]), []);
+});
+test('historySyncEntries: fromMe past messages are skipped (cannot tell Jarvis sends apart)', () => {
+  assert.deepEqual(hs([old({ key: { fromMe: true } })]), []);
+});
+test('historySyncEntries: private chat and others kept, order preserved', () => {
+  const dm = old({ key: { remoteJid: '212622222222@s.whatsapp.net', id: 'D1' } });
+  const r = hs([old({ key: { id: 'A' } }), dm, old({ key: { id: 'B' } })]);
+  assert.deepEqual(r.map((e) => e.id), ['A', 'D1', 'B']);
+  assert.equal(r[1].from, '212622222222@s.whatsapp.net');
+});
