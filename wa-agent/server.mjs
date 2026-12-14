@@ -1,5 +1,5 @@
 // Agent WhatsApp (Baileys, protocole WhatsApp Web non officiel) tournant dans un Cloudflare Container.
-// ponytail: un seul numéro, un seul groupe ; test manuel uniquement (connexion WhatsApp réelle).
+// ponytail: un seul numéro, tous les chats (le Worker filtre) ; test manuel uniquement (connexion WhatsApp réelle).
 // Parle au Worker via /api/wa-agent/* (Bearer SECRET). La session (fichiers d'auth) est restaurée depuis le Worker au démarrage
 // et renvoyée (PUT /session) quand elle change : le disque du conteneur est éphémère.
 import http from 'node:http';
@@ -98,8 +98,9 @@ async function connect() {
       if (r.action === 'buffer') pushContext(buffers, r.group, r.text);
       else if (r.action === 'inbox') {
         const { id, group, from, text } = r.payload;
-        try { await call('/inbox', 'POST', { id, group, from, text, context: takeContext(buffers, group) }); } catch (e) { console.error('inbox :', e.message); }
-        pushContext(buffers, group, text);
+        const isGroup = group.endsWith('@g.us'); // les conversations privées ne partent jamais vers le modèle : ni tampon ni contexte
+        try { await call('/inbox', 'POST', { id, group, from, text, context: isGroup ? takeContext(buffers, group) : [] }); } catch (e) { console.error('inbox :', e.message); }
+        if (isGroup) pushContext(buffers, group, text);
       }
     }
   });

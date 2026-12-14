@@ -43,19 +43,30 @@ export function createSentMemory({ ttlMs = 600_000, max = 200, now = Date.now } 
   };
 }
 
-// Décision pure pour un message entrant : ignore | buffer (contexte) | inbox (vers le Worker).
+// Groupes ET conversations individuelles (le Worker décide qui est autorisé). Décision pure pour un message entrant : ignore | buffer (contexte) | inbox (vers le Worker).
 // Un message fromMe n'est accepté que s'il est tagué ET absent de la mémoire des envois de Jarvis (jamais d'auto-confirmation).
 export function classifyMessage({ type, m, ownJid, sent }) {
   // Ne jamais sauter ce filtre : seuls les 'notify' sont des messages live ; 'append' = historique/synchro, rejouerait d'anciennes commandes (dont des fromMe).
   if (type !== 'notify') return { action: 'ignore' };
   const group = m?.key?.remoteJid ?? '';
   const id = m?.key?.id;
-  if (!group.endsWith('@g.us') || !id) return { action: 'ignore' };
+  if (!id) return { action: 'ignore' };
+  const isGroup = group.endsWith('@g.us');
+  // Interlocuteur d'un chat individuel : JID téléphone du chat, ou remoteJidAlt pour un chat @lid ; tout autre type de chat est ignoré.
+  let peer = '';
+  if (!isGroup) {
+    if (group.endsWith('@s.whatsapp.net')) peer = normalizeOwnJid(group);
+    else if (group.endsWith('@lid')) peer = normalizeOwnJid(m.key.remoteJidAlt);
+    if (!peer) return { action: 'ignore' };
+  }
   const text = m.message?.conversation ?? m.message?.extendedTextMessage?.text;
   if (!text) return { action: 'ignore' };
   if (m.key.fromMe) {
     if (!ownJid || !hasTag(text) || sent.hasId(id) || sent.hasText(text)) return { action: 'ignore' };
     return { action: 'inbox', payload: { id, group, from: ownJid, text } };
+  }
+  if (!isGroup) { // conversation privée : jamais de tampon de contexte, jamais d'envoi sans tag
+    return hasTag(text) ? { action: 'inbox', payload: { id, group, from: peer, text } } : { action: 'ignore' };
   }
   const alt = String(m.key.participantAlt ?? '');
   const from = alt.endsWith('@s.whatsapp.net') ? alt : m.key.participant ?? '';

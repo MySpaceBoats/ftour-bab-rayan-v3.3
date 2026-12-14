@@ -84,16 +84,19 @@ function normalizeGroups(list: unknown[]): { jid: string; name: string }[] {
 
 export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?: AnswerFn, waitUntil?: WaitUntil, env?: ExecEnv): Promise<"ignored" | "duplicate" | "refused" | "replied"> {
     const group = await store.getGroup(db);
-    if (!group || group.jid !== m.group || !hasTag(m.text)) return "ignored";
+    if (!hasTag(m.text)) return "ignored";
+    const configured = !!group && group.jid === m.group;
     // Écho d'un envoi de Jarvis (même groupe, 15 dernières minutes) : jamais une commande, même tagué.
     const recentOut = await db.prepare("SELECT text FROM wa_outbox WHERE group_jid=? AND created_at > ? ORDER BY id DESC LIMIT 100")
         .bind(m.group, now - ECHO_GAP).all<{ text: string }>();
     const nt = norm(m.text);
     if (recentOut.results.some(r => norm(r.text) === nt)) return "ignored";
     const phone = phoneFromJid(m.from);
+    const member = phone ? await store.memberByPhone(db, phone) : null;
+    // Hors groupe configuré (autres groupes, conversations individuelles) : un non-membre n'obtient aucune trace ni réponse (silence total).
+    if ((!phone || !member) && !configured) return "ignored";
     const id = await store.recordInbox(db, { waId: m.id, groupJid: m.group, phone, text: m.text }, now);
     if (id === null) return "duplicate";
-    const member = phone ? await store.memberByPhone(db, phone) : null;
     if (!phone || !member) {
         const recent = await db.prepare("SELECT 1 AS x FROM wa_outbox WHERE group_jid=? AND text=? AND created_at > ? LIMIT 1")
             .bind(m.group, REFUSAL, now - REFUSAL_GAP).first();

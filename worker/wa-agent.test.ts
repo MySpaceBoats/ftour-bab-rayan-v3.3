@@ -30,9 +30,9 @@ describe("handleInbound", () => {
         expect(await queued()).toEqual(["Présent."]);
     });
 
-    it("ignores other groups and untagged messages", async () => {
-        expect(await handleInbound(d, msg({ id: "m2", group: "other@g.us" }), NOW)).toBe("ignored");
+    it("ignores untagged messages", async () => {
         expect(await handleInbound(d, msg({ id: "m3", text: "bonjour" }), NOW)).toBe("ignored");
+        expect(await handleInbound(d, msg({ id: "m3b", group: "212633333333@s.whatsapp.net", text: "bonjour" }), NOW)).toBe("ignored");
         const r = await d.prepare("SELECT COUNT(*) AS n FROM wa_inbox").first<{ n: number }>();
         expect(r?.n).toBe(0);
     });
@@ -479,5 +479,50 @@ describe("propriétaire seul (écritures)", () => {
     it("numéro propriétaire mais membre non admin => member", async () => {
         await s.addMember(d, { phone: "212612345678", name: "Reda", level: "member" });
         expect(await seen(OK)).toBe("member");
+    });
+});
+
+describe("toutes les conversations (groupes + DM)", () => {
+    const DM = "212633333333@s.whatsapp.net";
+    const rows = async (t: string) => ((await d.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first()) as any).n as number;
+    const answerOk = () => vi.fn(async () => "Réponse");
+    it("autre groupe, membre: traité, réponse vers ce groupe", async () => {
+        expect(await handleInbound(d, msg({ id: "x1", group: "other@g.us" }), NOW, answerOk())).toBe("replied");
+        const o = await d.prepare("SELECT group_jid, text FROM wa_outbox").all<any>();
+        expect(o.results).toEqual([{ group_jid: "other@g.us", text: "Réponse" }]);
+    });
+    it("autre groupe, non-membre: silence total", async () => {
+        const a = answerOk();
+        expect(await handleInbound(d, msg({ id: "x2", group: "other@g.us", from: "212699999999@s.whatsapp.net" }), NOW, a)).toBe("ignored");
+        expect(await rows("wa_outbox")).toBe(0); expect(await rows("wa_inbox")).toBe(0); expect(a).not.toHaveBeenCalled();
+    });
+    it("groupe configuré, non-membre: REFUSAL inchangé", async () => {
+        expect(await handleInbound(d, msg({ id: "x3", from: "212699999999@s.whatsapp.net" }), NOW)).toBe("refused");
+        expect(await queued()).toEqual(["Désolé, ce numéro n'est pas autorisé à me donner des ordres."]);
+    });
+    it("DM non-membre: silence total", async () => {
+        expect(await handleInbound(d, { id: "x4", group: DM, from: DM, text: "#mrjar go" }, NOW, answerOk())).toBe("ignored");
+        expect(await rows("wa_outbox")).toBe(0); expect(await rows("wa_inbox")).toBe(0);
+    });
+    it("DM membre non propriétaire: lecture seule, réponse vers le DM", async () => {
+        await s.addMember(d, { phone: "212633333333", name: "Bob", level: "admin" });
+        const a = answerOk();
+        expect(await handleInbound(d, { id: "x5", group: DM, from: DM, text: "#mrjar go" }, NOW, a)).toBe("replied");
+        expect(a.mock.calls[0][0].actor.level).toBe("member");
+        expect(a.mock.calls[0][0].context).toEqual([]);
+        expect((await d.prepare("SELECT group_jid FROM wa_outbox").first<any>()).group_jid).toBe(DM);
+    });
+    it("DM: le propriétaire confirme « #mrjar oui N », exécuté, réponse vers le DM", async () => {
+        await d.prepare("CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY, day_number INTEGER, date TEXT, capacity INTEGER, registered_count INTEGER, is_open INTEGER, updated_at TEXT)").run();
+        await d.prepare("INSERT INTO t_ramadan_days VALUES (7,12,'2027-02-28',100,0,1,NULL)").run();
+        const owner = { phone: "212612345678", level: "admin" as const };
+        const id = await proposeAction(d, { kind: "day_set_capacity", payload: { day_number: 12, capacity: 250 }, summary: "cap", author: owner }, NOW);
+        expect(await handleInbound(d, { id: "x6", group: DM, from: OK, text: `#mrjar oui ${id}` }, NOW + 1000, undefined, undefined, { DB: d })).toBe("replied");
+        const o = await d.prepare("SELECT group_jid, text FROM wa_outbox").first<any>();
+        expect(o.group_jid).toBe(DM); expect(o.text).toBe("Fait : capacité fixée à 250");
+    });
+    it("anti-boucle: écho d'un envoi vers un DM ignoré", async () => {
+        await s.enqueue(d, DM, "Proposition #3 : x — répondez « #mrjar oui 3 »", NOW);
+        expect(await handleInbound(d, { id: "x7", group: DM, from: OK, text: "Proposition #3 : x — répondez « #mrjar oui 3 »" }, NOW + 1000)).toBe("ignored");
     });
 });

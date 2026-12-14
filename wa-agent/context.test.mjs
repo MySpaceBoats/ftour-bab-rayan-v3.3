@@ -85,9 +85,38 @@ test('non-fromMe is not blocked by sent memory', () => {
   const sent = createSentMemory(); sent.recordText('#mrjar go'); sent.recordId('A1');
   assert.equal(classifyMessage({ type: 'notify', m: msg({ text: '#mrjar go' }), ownJid: OWN, sent }).action, 'inbox');
 });
-test('non-group ignored (fromMe or not)', () => {
-  assert.equal(classifyMessage({ type: 'notify', m: msg({ key: { remoteJid: '212@s.whatsapp.net' }, text: '#mrjar go' }), ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
-  assert.equal(classifyMessage({ type: 'notify', m: msg({ key: { remoteJid: '212@s.whatsapp.net', fromMe: true }, text: '#mrjar go' }), ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
+const DM = '212633333333@s.whatsapp.net';
+const dm = (o = {}) => msg({ ...o, key: { remoteJid: DM, participant: undefined, ...o.key } });
+test('DM non-fromMe tagged -> inbox, from=interlocutor, group=DM jid', () => {
+  const r = classifyMessage({ type: 'notify', m: dm({ text: '#mrjar go' }), ownJid: OWN, sent: createSentMemory() });
+  assert.deepEqual(r, { action: 'inbox', payload: { id: 'A1', group: DM, from: DM, text: '#mrjar go' } });
+});
+test('DM fromMe tagged -> inbox, from=ownJid, group=DM jid', () => {
+  const r = classifyMessage({ type: 'notify', m: dm({ key: { fromMe: true }, text: '#mrjar oui 3' }), ownJid: OWN, sent: createSentMemory() });
+  assert.deepEqual(r, { action: 'inbox', payload: { id: 'A1', group: DM, from: OWN, text: '#mrjar oui 3' } });
+});
+test('DM untagged -> ignore (never buffered, never sent), fromMe or not', () => {
+  assert.deepEqual(classifyMessage({ type: 'notify', m: dm({ text: 'salut' }), ownJid: OWN, sent: createSentMemory() }), { action: 'ignore' });
+  assert.deepEqual(classifyMessage({ type: 'notify', m: dm({ key: { fromMe: true }, text: 'salut' }), ownJid: OWN, sent: createSentMemory() }), { action: 'ignore' });
+});
+test('DM anti-loop: echo of a send to a DM (id or text) ignored; ownJid empty ignored', () => {
+  const sent = createSentMemory(); sent.recordId('A1');
+  assert.equal(classifyMessage({ type: 'notify', m: dm({ key: { fromMe: true }, text: '#mrjar x' }), ownJid: OWN, sent }).action, 'ignore');
+  const s2 = createSentMemory(); s2.recordText('#mrjar x');
+  assert.equal(classifyMessage({ type: 'notify', m: dm({ key: { fromMe: true, id: 'B' }, text: '#mrjar x' }), ownJid: OWN, sent: s2 }).action, 'ignore');
+  assert.equal(classifyMessage({ type: 'notify', m: dm({ key: { fromMe: true }, text: '#mrjar x' }), ownJid: '', sent: createSentMemory() }).action, 'ignore');
+});
+test('@lid chat: uses remoteJidAlt phone as from, group stays the lid chat; no alt -> ignore', () => {
+  const lid = '99999@lid';
+  const withAlt = dm({ key: { remoteJid: lid, remoteJidAlt: DM }, text: '#mrjar go' });
+  assert.deepEqual(classifyMessage({ type: 'notify', m: withAlt, ownJid: OWN, sent: createSentMemory() }), { action: 'inbox', payload: { id: 'A1', group: lid, from: DM, text: '#mrjar go' } });
+  assert.equal(classifyMessage({ type: 'notify', m: dm({ key: { remoteJid: lid }, text: '#mrjar go' }), ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
+  assert.equal(classifyMessage({ type: 'notify', m: dm({ key: { remoteJid: lid, remoteJidAlt: 'x@lid' }, text: '#mrjar go' }), ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
+});
+test('other chat types ignored (status, newsletter, broadcast)', () => {
+  for (const remoteJid of ['status@broadcast', '123@newsletter', '123@broadcast'])
+    for (const fromMe of [false, true])
+      assert.equal(classifyMessage({ type: 'notify', m: dm({ key: { remoteJid, fromMe }, text: '#mrjar go' }), ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
 });
 test('missing text or id -> ignored', () => {
   assert.equal(classifyMessage({ type: 'notify', m: { key: { remoteJid: G, id: 'A', fromMe: true }, message: {} }, ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
