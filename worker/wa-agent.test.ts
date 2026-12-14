@@ -42,10 +42,14 @@ describe("handleInbound", () => {
 
 describe("handleInbound processing", () => {
     it("defers the answer to waitUntil and enqueues it", async () => {
-        const answer = vi.fn(async () => "Réponse simulée");
+        let release!: () => void;
+        const gate = new Promise<void>(r => { release = r; });
+        const answer = vi.fn(async () => { await gate; return "Réponse simulée"; });
         let p: Promise<unknown> | undefined;
         expect(await handleInbound(d, msg(), NOW, answer, q => { p = q; })).toBe("replied");
         expect(p).toBeInstanceOf(Promise);
+        expect(await queued()).toEqual([]);
+        release();
         await p;
         expect(await queued()).toEqual(["Réponse simulée"]);
         expect(answer).toHaveBeenCalledWith({ actor: { phone: "212612345678", name: "Reda", level: "admin" }, text: "#mrjar salut", context: [] });
@@ -92,11 +96,13 @@ describe("handleWaAgentRequest", () => {
 
     it("bounds /inbox context to 10 strings of 500 chars", async () => {
         const answer = vi.fn(async () => "ok");
-        const ctx = Array.from({ length: 100 }, (_, i) => (i % 2 ? "y".repeat(900) : i as any));
+        const ctx: unknown[] = Array.from({ length: 100 }, (_, i) => (i % 5 === 0 ? i : `m${i}-` + "y".repeat(i === 99 ? 900 : 10)));
         await handleWaAgentRequest(req("/inbox", "POST", { id: "c1", group: G, from: OK, text: "#mrjar hi", context: ctx }), env(), {}, undefined, answer);
         const got = (answer.mock.calls[0] as any)[0].context as string[];
-        expect(got.length).toBeLessThanOrEqual(10);
-        expect(got.every(x => typeof x === "string" && x.length <= 500)).toBe(true);
+        const expected = ctx.filter((x): x is string => typeof x === "string").slice(-10).map(x => x.slice(0, 500));
+        expect(got).toEqual(expected);
+        expect(got.length).toBe(10);
+        expect(got.some(x => x.length === 500)).toBe(true);
     });
 
     it("ignores a non-array context without error", async () => {
