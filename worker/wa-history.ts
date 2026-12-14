@@ -21,8 +21,9 @@ export async function enableChat(db: D1Like, chat: string, by: string, now: numb
 }
 
 export async function disableChat(db: D1Like, chat: string): Promise<void> {
-    await db.prepare("DELETE FROM wa_history WHERE chat_jid=?").bind(chat).run();
+    // Drapeau d'abord : un recordHistory concurrent est alors rejeté et ne peut pas réinsérer après l'opt-out.
     await db.prepare("DELETE FROM wa_chat_history WHERE chat_jid=?").bind(chat).run();
+    await db.prepare("DELETE FROM wa_history WHERE chat_jid=?").bind(chat).run();
 }
 
 export async function chatStatus(db: D1Like, chat: string): Promise<{ enabled: boolean; count: number; enabledAt: number | null }> {
@@ -57,7 +58,8 @@ type Row = { sender_name: string; text: string; ts: number };
 
 /** Lignes déjà formatées, ordre chronologique ; supprime d'abord les plus anciennes au-delà de MAX_OUT. */
 function format(rowsDesc: Row[]): string {
-    const lines = rowsDesc.map(r => `[${formatCasablanca(r.ts)}] ${r.sender_name}: ${r.text.slice(0, LINE_TEXT)}`);
+    const one = (v: string) => v.replace(/\s+/g, " ").trim();
+    const lines = rowsDesc.map(r => `[${formatCasablanca(r.ts)}] ${one(r.sender_name)}: ${one(r.text).slice(0, LINE_TEXT)}`);
     const kept: string[] = [];
     let total = 0;
     for (const l of lines) {

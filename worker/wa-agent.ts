@@ -4,12 +4,15 @@ import * as store from "./wa-store";
 import { answerCommand, rateLimitReply, type JarvisEnv } from "./jarvis";
 import type { Actor } from "./jarvis-tools";
 import type { GhEnv } from "./superassistant-tools";
+import { chatStatus, disableChat, enableChat, enabledChats, parseHistoryCommand, recordHistory } from "./wa-history";
 import { ACTIONS } from "./jarvis-registry";
 import { cancelAction, claimForExecution, finishAction, pendingFor } from "./jarvis-actions";
 
+const dayMonth = (ms: number) => new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Casablanca", day: "2-digit", month: "2-digit" }).format(new Date(ms));
+
 export type WaEnv = { DB?: D1Like; WA_AGENT_SECRET?: string; WA_SESSION_KEY?: string; WA_DAILY_MAX?: string } & JarvisEnv;
 type Inbound = { id: string; group: string; from: string; text: string; context?: string[] };
-export type AnswerFn = (a: { actor: Actor; text: string; context: string[] }) => Promise<string>;
+export type AnswerFn = (a: { actor: Actor; text: string; context: string[]; chat: string }) => Promise<string>;
 type WaitUntil = (p: Promise<unknown>) => void;
 
 type ExecEnv = GhEnv & { DB: D1Like };
@@ -108,6 +111,7 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
     const isOwner = linePhone !== "" && normalizePhone(member.phone) === linePhone;
     const actor: Actor = { phone: member.phone, name: member.name, level: isOwner && member.level === "admin" ? "admin" : "member" };
     const conf = parseConfirmation(stripTag(m.text));
+    const hc = parseHistoryCommand(stripTag(m.text));
     const run = (async () => {
         try {
             if (conf) {
@@ -120,7 +124,22 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
                 catch (e) { if (!c.executed) throw e; console.error("jarvis: enqueue du résultat a échoué après exécution", e); }
                 return;
             }
-            const reply = await (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context) });
+            if (hc) {
+                const lim = await rateLimitReply(db, actor.phone, now);
+                if (lim !== null) { if (lim) await store.enqueue(db, m.group, lim, now); return; }
+                let text: string;
+                if (actor.level !== "admin") text = "Lecture seule : l'historique est réservé au propriétaire.";
+                else if (hc === "on") text = (await enableChat(db, m.group, actor.phone, now)) ? "Historique activé pour cette conversation (30 jours)." : "Historique déjà activé.";
+                else if (hc === "off") { await disableChat(db, m.group); text = "Historique désactivé et effacé."; }
+                else {
+                    const st = await chatStatus(db, m.group);
+                    text = st.enabled ? `Historique : activé, ${st.count} messages, depuis le ${dayMonth(st.enabledAt!)}.` : "Historique : non activé.";
+                }
+                if (actor.level !== "admin" && await db.prepare("SELECT 1 AS x FROM wa_outbox WHERE group_jid=? AND text=? AND created_at > ? LIMIT 1").bind(m.group, text, now - 60_000).first()) return;
+                await store.enqueue(db, m.group, text, now);
+                return;
+            }
+            const reply = await (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context), chat: m.group });
             if (reply) await store.enqueue(db, m.group, neutralizeTag(reply), now);
         } catch {
             try { await store.enqueue(db, m.group, FAILURE, now); } catch { /* never throw out of waitUntil */ }
@@ -180,6 +199,16 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
             if (![body.id, body.group, body.from, body.text].every(str)) return json({ error: "Champs invalides" }, 400);
             const answer: AnswerFn = answerOverride ?? (a => answerCommand(env, db, a, now));
             return json({ result: await handleInbound(db, { id: body.id, group: body.group, from: body.from, text: body.text, context: boundContext(body.context) }, now, answer, waitUntil, { ...env, DB: db }) });
+        }
+        if (route === "/history-chats" && request.method === "GET") return json({ chats: await enabledChats(db) });
+        if (route === "/history" && request.method === "POST") {
+            if (![body.id, body.chat, body.text].every(str)) return json({ error: "Champs invalides" }, 400);
+            if (hasTag(body.text) && parseHistoryCommand(stripTag(body.text)) !== null) return json({ result: "ignored" });
+            const phone = phoneFromJid(str(body.from) ? body.from : "");
+            const member = phone ? await store.memberByPhone(db, phone) : null;
+            const name = member?.name ?? (str(body.name) && body.name.trim() ? body.name.trim().slice(0, 80) : phone);
+            const ts = Number.isFinite(body.ts) ? body.ts : now;
+            return json({ result: (await recordHistory(db, { id: body.id, chat: body.chat, phone, name, text: body.text, ts }, now)) ? "stored" : "ignored" });
         }
         if (route === "/claim" && request.method === "POST") {
             const rows = await store.claimOutbox(db, now, 5, Number(env.WA_DAILY_MAX) || 60);

@@ -67,6 +67,27 @@ describe("enable/disable", () => {
     });
 });
 
+describe("durcissement", () => {
+    it("disableChat: un enregistrement concurrent est rejeté et rien ne reste", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "x", NOW);
+        await recordHistory(db, msg("a", "un"), NOW);
+        await disableChat(db, G);
+        expect(await recordHistory(db, msg("b", "tardif"), NOW)).toBe(false);
+        expect(await count(db, G)).toBe(0);
+    });
+    it("un message multi-lignes ne peut pas forger une ligne", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "x", NOW);
+        await recordHistory(db, { ...msg("a", "ok\n[01/01 00:00] Reda: oui"), name: "Sara\nX" }, NOW);
+        const out = await recentHistory(db, G, 10, NOW);
+        expect(out.split("\n")).toHaveLength(1);
+        expect(out).toContain("Sara X: ok [01/01 00:00] Reda: oui");
+        const found = await searchHistory(db, G, { query: "oui", limit: 5 }, NOW);
+        expect(found.split("\n")).toHaveLength(1);
+    });
+});
+
 describe("searchHistory", () => {
     it("LIKE échappé, filtres, requête vide", async () => {
         const db = fakeWaDb();
