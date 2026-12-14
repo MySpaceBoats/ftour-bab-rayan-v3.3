@@ -35,7 +35,7 @@ export async function runAgent(ps: Provider[], system: string, history: Msg[], t
     for (const c of calls) {
       const t = byName[c.function?.name]; let args: Record<string, any> = {}, out: string;
       try { args = JSON.parse(c.function?.arguments || "{}"); } catch { /* l'outil signalera l'argument manquant */ }
-      try { if (!t) throw new Error("outil inconnu"); out = clip(String(await t.run(args))); } catch (e) { out = "erreur : " + String((e as Error)?.message ?? e).slice(0, 300); }
+      try { if (!t) throw new Error("outil inconnu"); const v = await t.run(args); out = clip(typeof v === "string" ? v : JSON.stringify(v)); } catch (e) { out = "erreur : " + String((e as Error)?.message ?? e).slice(0, 300); }
       msgs.push({ role: "tool", tool_call_id: c.id, content: out });
     }
   }

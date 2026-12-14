@@ -9,6 +9,7 @@ import { formatCasablanca } from "./pm-time";
 export type JarvisEnv = { OPENROUTER_API_KEY?: string; JARVIS_MODEL?: string };
 
 const FALLBACK = "Présent. mais je ne peux pas réfléchir pour l'instant.";
+const TOO_MANY = "Trop de demandes d'un coup, réessaie dans une minute.";
 const MAX_CALLS = 8;
 const LIMIT = { perMinute: 10, context: 10, contextChars: 500, command: 2000, out: 1500 };
 
@@ -31,7 +32,11 @@ function limited(tools: Tool[]): Tool[] {
 
 export async function answerCommand(env: JarvisEnv, db: D1Like, a: { actor: Actor; text: string; context: string[] }, now: number): Promise<string> {
     const recent = (await db.prepare("SELECT COUNT(*) AS n FROM wa_inbox WHERE phone = ? AND created_at > ?").bind(a.actor.phone, now - 60000).first<{ n: number }>())?.n ?? 0;
-    if (recent > LIMIT.perMinute) return "Trop de demandes d'un coup, réessaie dans une minute.";
+    if (recent > LIMIT.perMinute) {
+        // une seule réponse par fenêtre : sinon un spammeur épuise le plafond quotidien d'envoi
+        const sent = await db.prepare("SELECT 1 AS x FROM wa_outbox WHERE text = ? AND created_at > ? LIMIT 1").bind(TOO_MANY, now - 60000).first();
+        return sent ? "" : TOO_MANY;
+    }
     if (!env.OPENROUTER_API_KEY) return "Présent.";
 
     const provider: Provider = {

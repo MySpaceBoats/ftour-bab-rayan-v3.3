@@ -48,7 +48,7 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
     const run = (async () => {
         try {
             const reply = await (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context) });
-            await store.enqueue(db, m.group, reply, now);
+            if (reply) await store.enqueue(db, m.group, reply, now);
         } catch {
             try { await store.enqueue(db, m.group, FAILURE, now); } catch { /* never throw out of waitUntil */ }
         }
