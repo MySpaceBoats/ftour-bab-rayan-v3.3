@@ -41,6 +41,7 @@ export interface Env {
   HUB_CHAT?: import('./hub').ChatNamespace;
   SUPPORT_NOTIFY_EMAIL?: string;
   OPENROUTER_API_KEY?: string;
+  JARVIS_MODEL?: string;
   AI_MODELS?: string;
   MODERATION_ADMIN_EMAIL?: string;
   /** Overrides d1-tables.ts: comma list of Supabase tables served from D1, or "none" (instant rollback lever). */
