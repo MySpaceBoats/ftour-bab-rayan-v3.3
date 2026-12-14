@@ -3,6 +3,7 @@ import { fakeWaDb } from "./wa-test-utils";
 import * as store from "./wa-store";
 import { jarvisTools, READ_ONLY_TOOLS } from "./jarvis-tools";
 import { runAgent } from "./agent-loop";
+import { enableChat, recordHistory } from "./wa-history";
 
 const actor = { phone: "212600000000", name: "Sara", level: "admin" as const };
 const NOW = Date.UTC(2026, 11, 14, 10, 0);
@@ -33,7 +34,7 @@ const keys = (v: unknown, out: string[] = []): string[] => {
 describe("jarvisTools", () => {
     it("expose exactement les outils attendus", async () => {
         const { tools } = await setup();
-        expect(tools.map(x => x.name).sort()).toEqual(["chiffres", "event_add", "events_list", "note_add", "notes_list", "propose_action", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list"]);
+        expect(tools.map(x => x.name).sort()).toEqual(["chiffres", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list"]);
     });
     it("note_add écrit avec author = actor.name", async () => {
         const { t, db } = await setup();
@@ -167,15 +168,17 @@ describe("jarvisTools", () => {
         await expect(t("propose_action").run({ kind: "day_set_open", payload: { day_number: 999, open: true } })).rejects.toThrow(/jour/);
         expect(((await db.prepare("SELECT COUNT(*) AS n FROM jarvis_actions").first()) as any).n).toBe(0);
     });
-    it("admin: 12 outils, écritures comprises", async () => {
+    it("admin: 14 outils, écritures comprises", async () => {
         const { tools } = await setup();
-        expect(tools.map(t => t.name).sort()).toEqual(["chiffres", "event_add", "events_list", "note_add", "notes_list", "propose_action", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list"]);
+        expect(tools.map(t => t.name).sort()).toEqual(["chiffres", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list"]);
     });
     it("member: seulement les lectures, aucun outil d'écriture", async () => {
         const { db } = await setup();
         const names = jarvisTools(db, { ...actor, level: "member" }, NOW).map(t => t.name).sort();
         expect(names).toEqual([...READ_ONLY_TOOLS].sort());
-        expect(names).toEqual(["chiffres", "events_list", "notes_list", "reminders_list", "tasks_list"]);
+        expect(READ_ONLY_TOOLS).toContain("history_recent");
+        expect(READ_ONLY_TOOLS).toContain("history_search");
+        expect(names).toEqual(["chiffres", "events_list", "history_recent", "history_search", "notes_list", "reminders_list", "tasks_list"]);
         for (const w of ["note_add", "task_add", "task_done", "event_add", "reminder_add", "reminder_cancel", "propose_action"]) expect(names).not.toContain(w);
     });
     it("member: un appel d'écriture par le modèle échoue comme outil inconnu, aucune ligne créée", async () => {
@@ -196,5 +199,64 @@ describe("jarvisTools", () => {
         } finally { vi.unstubAllGlobals(); }
         expect(((await db.prepare("SELECT COUNT(*) AS n FROM jarvis_actions").first()) as any).n).toBe(0);
         expect(((await db.prepare("SELECT COUNT(*) AS n FROM pm_notes").first()) as any).n).toBe(0);
+    });
+});
+
+describe("outils d'historique", () => {
+    const G = "120363@g.us", OTHER = "999@g.us";
+    const rec = (db: any, id: string, chat: string, text: string, phone = "212600000001", name = "Ali") =>
+        recordHistory(db, { id, chat, phone, name, text, ts: NOW - 1000 }, NOW);
+    const mk = (db: any, chat?: string, level: "admin" | "member" = "member") =>
+        jarvisTools(db, { ...actor, level }, NOW, chat).find(t => t.name === "history_recent")!;
+    const search = (db: any, chat?: string) => jarvisTools(db, { ...actor, level: "member" }, NOW, chat).find(t => t.name === "history_search")!;
+
+    it("non activé : message dédié", async () => {
+        const db = fakeWaDb();
+        expect(await mk(db, G).run({})).toBe("Historique non activé ici.");
+        expect(await search(db, G).run({ query: "x" })).toBe("Historique non activé ici.");
+    });
+    it("sans chat : non activé", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "x", NOW - 1000);
+        await rec(db, "a", G, "dattes");
+        expect(await mk(db).run({})).toBe("Historique non activé ici.");
+        expect(await search(db).run({ query: "dattes" })).toBe("Historique non activé ici.");
+    });
+    it("limité au chat courant, format [date] Nom: texte, paramètre chat ignoré", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "x", NOW - 5000);
+        await enableChat(db, OTHER, "x", NOW - 5000);
+        await rec(db, "a", G, "achète des dattes");
+        await rec(db, "b", OTHER, "secret ailleurs");
+        const out = String(await mk(db, G).run({}));
+        expect(out).toMatch(/^\[.+\] Ali: achète des dattes$/);
+        expect(out).not.toContain("secret");
+        expect(String(await mk(db, OTHER).run({ chat: G }))).toBe(String(await mk(db, OTHER).run({})));
+        expect(String(await mk(db, OTHER).run({ chat: G }))).toContain("secret");
+        expect(String(await mk(db, OTHER).run({ chat: G }))).not.toContain("dattes");
+        expect(String(await search(db, G).run({ query: "dattes" }))).toContain("dattes");
+        expect(await search(db, G).run({ query: "secret" })).toBe("Aucun message trouvé.");
+    });
+    it("résultat vide", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "x", NOW - 5000);
+        expect(await mk(db, G).run({})).toBe("Aucun message trouvé.");
+    });
+    it("chat privé @lid", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, "99999@lid", "x", NOW - 5000);
+        await rec(db, "a", "99999@lid", "bonjour privé", "");
+        expect(String(await mk(db, "99999@lid").run({}))).toContain("bonjour privé");
+    });
+    it("since invalide : rejette", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "x", NOW - 5000);
+        await expect(search(db, G).run({ query: "a", since: "hier" })).rejects.toThrow(/Date invalide/);
+        await expect(search(db, G).run({ query: "a", until: "n'importe quoi" })).rejects.toThrow(/Date invalide/);
+    });
+    it("le schéma n'expose pas de paramètre chat", async () => {
+        const db = fakeWaDb();
+        for (const t of jarvisTools(db, actor, NOW, G).filter(t => t.name.startsWith("history_")))
+            expect(Object.keys((t.parameters as any).properties)).not.toContain("chat");
     });
 });

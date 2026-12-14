@@ -110,6 +110,17 @@ describe("searchHistory", () => {
     });
 });
 
+describe("format: expéditeur vide", () => {
+    it("affiche Inconnu quand le nom est vide", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "x", NOW - DAY);
+        await recordHistory(db, { ...msg("a", "bonjour"), name: " \n " }, NOW);
+        const out = await recentHistory(db, G, 10, NOW);
+        expect(out).toContain("] Inconnu: bonjour");
+        expect(out).not.toContain("] : ");
+    });
+});
+
 describe("recentHistory", () => {
     it("plafonne, garde les plus récents, chronologique, isolé", async () => {
         const db = fakeWaDb();

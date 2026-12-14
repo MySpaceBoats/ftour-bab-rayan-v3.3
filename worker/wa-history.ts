@@ -59,7 +59,7 @@ type Row = { sender_name: string; text: string; ts: number };
 /** Lignes déjà formatées, ordre chronologique ; supprime d'abord les plus anciennes au-delà de MAX_OUT. */
 function format(rowsDesc: Row[]): string {
     const one = (v: string) => v.replace(/\s+/g, " ").trim();
-    const lines = rowsDesc.map(r => `[${formatCasablanca(r.ts)}] ${one(r.sender_name)}: ${one(r.text).slice(0, LINE_TEXT)}`);
+    const lines = rowsDesc.map(r => `[${formatCasablanca(r.ts)}] ${one(r.sender_name) || "Inconnu"}: ${one(r.text).slice(0, LINE_TEXT)}`);
     const kept: string[] = [];
     let total = 0;
     for (const l of lines) {
