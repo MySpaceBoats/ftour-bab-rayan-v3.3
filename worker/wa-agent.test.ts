@@ -284,7 +284,7 @@ describe("confirmation oui/non", () => {
         await say(OMAR.phone, `#mrjar oui ${id}`, NOW + 2000, { DB: d });
         await say(OMAR.phone, "#mrjar non", NOW + 3000, { DB: d });
         await say(OMAR.phone, `#mrjar non ${id}`, NOW + 4000, { DB: d });
-        expect(await queued()).toEqual([READONLY, READONLY, READONLY, READONLY]);
+        expect(await queued()).toEqual([READONLY]); // dédupliqué par chat sur 60 s
         expect((await status(id)).status).toBe("pending");
         expect(await cap(7)).toBe(100);
     });
@@ -524,5 +524,21 @@ describe("toutes les conversations (groupes + DM)", () => {
     it("anti-boucle: écho d'un envoi vers un DM ignoré", async () => {
         await s.enqueue(d, DM, "Proposition #3 : x — répondez « #mrjar oui 3 »", NOW);
         expect(await handleInbound(d, { id: "x7", group: DM, from: OK, text: "Proposition #3 : x — répondez « #mrjar oui 3 »" }, NOW + 1000)).toBe("ignored");
+    });
+});
+
+describe("limite et dédup des oui/non", () => {
+    const BOB = "212633333333";
+    it("12 « oui » d'un membre non propriétaire: un seul READONLY (puis limite une fois), le reste silencieux", async () => {
+        await s.addMember(d, { phone: BOB, name: "Bob", level: "member" });
+        for (let i = 0; i < 12; i++) await handleInbound(d, { id: "r" + i, group: G, from: BOB + "@s.whatsapp.net", text: "#mrjar oui" }, NOW + i * 1000);
+        const q = await queued();
+        expect(q.filter(t => t.startsWith("Lecture seule"))).toHaveLength(1);
+        expect(q.filter(t => t.startsWith("Trop de demandes"))).toHaveLength(1);
+        expect(q.length).toBe(2);
+    });
+    it("le propriétaire reste servi sur des confirmations légitimes (< limite)", async () => {
+        for (let i = 0; i < 3; i++) await handleInbound(d, { id: "p" + i, group: G, from: OK, text: "#mrjar non" }, NOW + i * 1000);
+        expect(await queued()).toEqual(["Rien à annuler.", "Rien à annuler.", "Rien à annuler."]);
     });
 });

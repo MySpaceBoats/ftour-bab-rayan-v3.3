@@ -33,13 +33,17 @@ function limited(tools: Tool[]): Tool[] {
     } }));
 }
 
+/** Limite par numéro (commandes ET oui/non). null = OK ; sinon texte à envoyer ("" si déjà envoyé dans la fenêtre : une seule réponse, sinon un spammeur épuise le plafond quotidien). */
+export async function rateLimitReply(db: D1Like, phone: string, now: number): Promise<string | null> {
+    const recent = (await db.prepare("SELECT COUNT(*) AS n FROM wa_inbox WHERE phone = ? AND created_at > ?").bind(phone, now - 60000).first<{ n: number }>())?.n ?? 0;
+    if (recent <= LIMIT.perMinute) return null;
+    const sent = await db.prepare("SELECT 1 AS x FROM wa_outbox WHERE text = ? AND created_at > ? LIMIT 1").bind(TOO_MANY, now - 60000).first();
+    return sent ? "" : TOO_MANY;
+}
+
 export async function answerCommand(env: JarvisEnv, db: D1Like, a: { actor: Actor; text: string; context: string[] }, now: number): Promise<string> {
-    const recent = (await db.prepare("SELECT COUNT(*) AS n FROM wa_inbox WHERE phone = ? AND created_at > ?").bind(a.actor.phone, now - 60000).first<{ n: number }>())?.n ?? 0;
-    if (recent > LIMIT.perMinute) {
-        // une seule réponse par fenêtre : sinon un spammeur épuise le plafond quotidien d'envoi
-        const sent = await db.prepare("SELECT 1 AS x FROM wa_outbox WHERE text = ? AND created_at > ? LIMIT 1").bind(TOO_MANY, now - 60000).first();
-        return sent ? "" : TOO_MANY;
-    }
+    const lim = await rateLimitReply(db, a.actor.phone, now);
+    if (lim !== null) return lim;
     if (!env.OPENROUTER_API_KEY) return "Présent.";
 
     const provider: Provider = {

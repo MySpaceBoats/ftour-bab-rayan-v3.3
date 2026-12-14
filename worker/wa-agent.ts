@@ -1,7 +1,7 @@
 import type { D1Like } from "./gallery-d1";
 import { hasTag, normalizePhone, openSession, parseConfirmation, phoneFromJid, sealSession, stripTag, typingMs } from "./wa-core";
 import * as store from "./wa-store";
-import { answerCommand, type JarvisEnv } from "./jarvis";
+import { answerCommand, rateLimitReply, type JarvisEnv } from "./jarvis";
 import type { Actor } from "./jarvis-tools";
 import type { GhEnv } from "./superassistant-tools";
 import { ACTIONS } from "./jarvis-registry";
@@ -111,7 +111,11 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
     const run = (async () => {
         try {
             if (conf) {
+                const lim = await rateLimitReply(db, actor.phone, now);
+                if (lim !== null) { if (lim) await store.enqueue(db, m.group, lim, now); return; }
                 const c = await confirm(db, actor, conf, now, env);
+                // Non-propriétaire : une même réponse par chat et par minute (sinon spam du plafond quotidien partagé).
+                if (actor.level !== "admin" && await db.prepare("SELECT 1 AS x FROM wa_outbox WHERE group_jid=? AND text=? AND created_at > ? LIMIT 1").bind(m.group, c.text, now - 60_000).first()) return;
                 try { await store.enqueue(db, m.group, c.text, now); }
                 catch (e) { if (!c.executed) throw e; console.error("jarvis: enqueue du résultat a échoué après exécution", e); }
                 return;
