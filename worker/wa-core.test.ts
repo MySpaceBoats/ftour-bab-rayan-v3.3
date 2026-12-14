@@ -15,18 +15,18 @@ const OTHER = btoa(String.fromCharCode(...new Uint8Array(32).fill(9)));
 
 describe("hasTag / stripTag", () => {
     it("detects the tag", () => {
-        expect(hasTag("#MrJarvis")).toBe(true);
-        expect(hasTag("  #mrjarvis ok")).toBe(true);
-        expect(hasTag("salut\n#mrjarvis note: x")).toBe(true);
+        expect(hasTag("#MrJar")).toBe(true);
+        expect(hasTag("  #mrjar ok")).toBe(true);
+        expect(hasTag("salut\n#mrjar note: x")).toBe(true);
     });
     it("rejects non-tags", () => {
-        expect(hasTag("#mrjarvis2")).toBe(false);
-        expect(hasTag("x#mrjarvis")).toBe(false);
-        expect(hasTag("mrjarvis")).toBe(false);
+        expect(hasTag("#mrjar2")).toBe(false);
+        expect(hasTag("x#mrjar")).toBe(false);
+        expect(hasTag("mrjar")).toBe(false);
     });
     it("strips the tag and trims", () => {
-        expect(stripTag("  #MrJarvis note: x ")).toBe("note: x");
-        expect(stripTag("salut #mrjarvis")).toBe("salut");
+        expect(stripTag("  #MrJar note: x ")).toBe("note: x");
+        expect(stripTag("salut #mrjar")).toBe("salut");
     });
 });
 

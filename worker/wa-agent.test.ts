@@ -10,7 +10,7 @@ const OK = "212612345678@s.whatsapp.net";
 let d: D1Like;
 const queued = async () => (await d.prepare("SELECT text FROM wa_outbox ORDER BY id").all<{ text: string }>()).results.map(r => r.text);
 const msg = (over: Partial<{ id: string; group: string; from: string; text: string }> = {}) =>
-    ({ id: "m1", group: G, from: OK, text: "#mrjarvis salut", ...over });
+    ({ id: "m1", group: G, from: OK, text: "#mrjar salut", ...over });
 
 beforeEach(async () => {
     d = fakeWaDb();
@@ -60,7 +60,7 @@ describe("handleWaAgentRequest", () => {
     });
 
     it("POST /inbox replies", async () => {
-        const r = (await handleWaAgentRequest(req("/inbox", "POST", { id: "z1", group: G, from: OK, text: "#mrjarvis hi" }), env(), {}))!;
+        const r = (await handleWaAgentRequest(req("/inbox", "POST", { id: "z1", group: G, from: OK, text: "#mrjar hi" }), env(), {}))!;
         expect(r.status).toBe(200);
         expect(await r.json()).toEqual({ result: "replied" });
     });

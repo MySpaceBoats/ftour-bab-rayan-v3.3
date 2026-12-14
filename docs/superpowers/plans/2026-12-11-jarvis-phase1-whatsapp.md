@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Un agent WhatsApp (Baileys) relié au Worker lit et écrit dans un groupe d'équipe ; `#mrjarvis` d'un membre autorisé reçoit la réponse « Présent. » ; page admin pour QR, statut, groupe, autorisés, pause.
+**Goal:** Un agent WhatsApp (Baileys) relié au Worker lit et écrit dans un groupe d'équipe ; `#mrjar` d'un membre autorisé reçoit la réponse « Présent. » ; page admin pour QR, statut, groupe, autorisés, pause.
 
 **Architecture:** Le Worker (D1) est la source de vérité : tables `wa_*`, file d'envoi, routes `/api/wa-agent/*` (agent, secret partagé) et `/api/wa-admin` (admin). L'agent (`wa-agent/`, Node) tourne dans un **Cloudflare Container** (classe `WaAgent`, Durable Object) gardé éveillé par le cron ; il tire les messages à envoyer et remonte les reçus, comme `comboard/social/wa/server.mjs`. Toute la logique testable vit dans `worker/` ; l'agent reste mince.
 
@@ -14,10 +14,10 @@
 
 - `pnpm test` hermétique (aucun réseau, aucun WhatsApp réel) ; aucun test ignoré ; `pnpm check` propre.
 - Pas de montée de version majeure ; Baileys n'est installé que dans `wa-agent/package.json`, pas dans le `package.json` racine.
-- Déclencheur : `#mrjarvis`, insensible à la casse. DM et autres groupes ignorés. Un seul groupe activé en v1.
+- Déclencheur : `#mrjar`, insensible à la casse. DM et autres groupes ignorés. Un seul groupe activé en v1.
 - Numéro absent de `wa_member` : refus poli, aucune action.
 - Plafond d'envoi : démarre à 15/jour, +3 par jour d'ancienneté de la ligne, max 60 (`WA_DAILY_MAX`). Pause de 6 h après un 403 WhatsApp.
-- Messages enregistrés : uniquement ceux contenant `#mrjarvis`. Purge de `wa_inbox` à 90 jours.
+- Messages enregistrés : uniquement ceux contenant `#mrjar`. Purge de `wa_inbox` à 90 jours.
 - Routes agent : secret `WA_AGENT_SECRET` (en-tête `Authorization: Bearer`). Session WhatsApp chiffrée AES-GCM avec `WA_SESSION_KEY` (base64, 32 octets).
 - Routes admin : rôles `admin` et `super_admin`, jamais le mode démo.
 - Hébergement : Cloudflare Container `WaAgent` (`max_instances = 1`, une seule connexion WhatsApp). Disque éphémère : la session est restaurée depuis D1 à chaque démarrage. Le conteneur s'endort sans activité : cron `*/5 * * * *` qui le réveille, `sleepAfter = "10m"`. Le travail quotidien existant (`ensureRollingOpenDays`, rappels bénévoles) ne doit s'exécuter que pour le cron `5 23 * * *`.
@@ -26,7 +26,7 @@
 
 ## Review Focus
 
-- `#MrJarvis`, `  #mrjarvis ok` et `#mrjarvis` seul déclenchent ; `#mrjarvis2` et `x#mrjarvis` ne déclenchent pas (Task 1).
+- `#MrJar`, `  #mrjar ok` et `#mrjar` seul déclenchent ; `#mrjar2` et `x#mrjar` ne déclenchent pas (Task 1).
 - Numéros saisis `+212 6 12-34 56 78` et reçus `212612345678@s.whatsapp.net` ou `…:12@s.whatsapp.net` désignent le même membre ; un expéditeur `@lid` sans numéro est refusé sans erreur (Task 1, Task 2).
 - `WA_AGENT_SECRET` absent ou mauvais : 503 / 401, jamais d'accès ouvert (Task 2).
 - Le cron `*/5` ne relance pas `ensureRollingOpenDays` ni les rappels bénévoles ; le cron `5 23 * * *` les lance toujours (Task 4).
@@ -59,7 +59,7 @@
 
 **Interfaces:**
 - Produces (`wa-core.ts`):
-  - `hasTag(text: string): boolean` — vrai si `/(^|\s)#mrjarvis(?!\w)/i`.
+  - `hasTag(text: string): boolean` — vrai si `/(^|\s)#mrjar(?!\w)/i`.
   - `stripTag(text: string): string` — retire le tag, trim.
   - `normalizePhone(input: string): string` — chiffres seulement, retire le suffixe `:device` et `@…` d'un jid ; `""` si moins de 8 chiffres.
   - `phoneFromJid(jid: string): string` — `""` pour `@lid`, `@g.us` ou tout jid qui n'est pas `@s.whatsapp.net`.
@@ -68,7 +68,7 @@
   - `sealSession(keyB64: string, plain: string): Promise<string>` et `openSession(keyB64: string, sealed: string): Promise<string>` — AES-GCM WebCrypto, IV aléatoire de 12 octets préfixé, base64 ; `openSession` lève une erreur si la clé ou les données sont fausses.
 
 - [ ] **Step 1: Write the failing tests** (`worker/wa-core.test.ts`)
-  - `hasTag`: vrai pour `"#MrJarvis"`, `"  #mrjarvis ok"`, `"salut\n#mrjarvis note: x"` ; faux pour `"#mrjarvis2"`, `"x#mrjarvis"`, `"mrjarvis"`.
+  - `hasTag`: vrai pour `"#MrJar"`, `"  #mrjar ok"`, `"salut\n#mrjar note: x"` ; faux pour `"#mrjar2"`, `"x#mrjar"`, `"mrjar"`.
   - `normalizePhone("+212 6 12-34 56 78") === "212612345678"` ; `normalizePhone("212612345678:12@s.whatsapp.net") === "212612345678"` ; `normalizePhone("123") === ""`.
   - `phoneFromJid("212612345678:12@s.whatsapp.net") === "212612345678"` ; `phoneFromJid("99999@lid") === ""` ; `phoneFromJid("123@g.us") === ""`.
   - `dailyCap(0) === 15`, `dailyCap(5) === 30`, `dailyCap(100) === 60`, `dailyCap(100, 40) === 40`.
@@ -186,7 +186,7 @@
 - [ ] **Step 1: Implement** la page, la route, l'entrée de menu et la règle RBAC.
 - [ ] **Step 2: Verify** — `pnpm check && pnpm test` → PASS.
 - [ ] **Step 3: Commit** — `git add client && git commit -m "feat(admin): page WhatsApp Jarvis (statut, groupe, autorisés)"`.
-- [ ] **Step 4: Mise en service (avec l'utilisateur, aucune commande distante sans son accord)** : (a) `wrangler d1 execute ftour-bab-rayan-prod-db --remote --file worker/d1/wa.sql` ; (b) secrets `WA_AGENT_SECRET` (aléatoire, 32 octets) et `WA_SESSION_KEY` (`openssl rand -base64 32`) via `wrangler secret put` ; (c) ajouter `WA_AGENT_API` dans `wrangler.toml` puis déployer le Worker ; (d) construire l'image du conteneur : `wrangler deploy` la construit avec Docker en local (Docker doit être installé sur la machine qui déploie) puis la pousse chez Cloudflare ; sans Docker local, utiliser un déploiement depuis une CI qui en a un ; le conteneur démarre au premier cron `*/5` (≤ 5 min) ; (e) scanner le QR depuis `/admin/whatsapp` avec le numéro dédié ; (f) ajouter le numéro dans le groupe, le choisir dans la page, ajouter un membre autorisé, cliquer « Envoyer un test », puis écrire `#mrjarvis` depuis ce membre → réponse « Présent. » dans le groupe. Critère de réussite phase 1.
+- [ ] **Step 4: Mise en service (avec l'utilisateur, aucune commande distante sans son accord)** : (a) `wrangler d1 execute ftour-bab-rayan-prod-db --remote --file worker/d1/wa.sql` ; (b) secrets `WA_AGENT_SECRET` (aléatoire, 32 octets) et `WA_SESSION_KEY` (`openssl rand -base64 32`) via `wrangler secret put` ; (c) ajouter `WA_AGENT_API` dans `wrangler.toml` puis déployer le Worker ; (d) construire l'image du conteneur : `wrangler deploy` la construit avec Docker en local (Docker doit être installé sur la machine qui déploie) puis la pousse chez Cloudflare ; sans Docker local, utiliser un déploiement depuis une CI qui en a un ; le conteneur démarre au premier cron `*/5` (≤ 5 min) ; (e) scanner le QR depuis `/admin/whatsapp` avec le numéro dédié ; (f) ajouter le numéro dans le groupe, le choisir dans la page, ajouter un membre autorisé, cliquer « Envoyer un test », puis écrire `#mrjar` depuis ce membre → réponse « Présent. » dans le groupe. Critère de réussite phase 1.
 
 ---
 

@@ -1,10 +1,10 @@
-# Jarvis (#mrjarvis) — assistant d'équipe WhatsApp + gestion de projet — design
+# Jarvis (#mrjar) — assistant d'équipe WhatsApp + gestion de projet — design
 
 ## Intention
-L'équipe du backoffice Ftour Bab Rayan travaille dans un groupe WhatsApp. Jarvis y est présent comme un membre : on l'appelle avec `#mrjarvis`, il répond dans le groupe. Il garde les notes du groupe, tient le calendrier d'équipe, envoie des rappels, lit les chiffres du backoffice et exécute des actions (backoffice, puis site) sur commande. Même concept que l'assistant du ComBoard Brighter Minds (`comboard/worker/agent.js`, `social/wa`, `tasks.js`, `team.js`), adapté à Ftour.
+L'équipe du backoffice Ftour Bab Rayan travaille dans un groupe WhatsApp. Jarvis y est présent comme un membre : on l'appelle avec `#mrjar`, il répond dans le groupe. Il garde les notes du groupe, tient le calendrier d'équipe, envoie des rappels, lit les chiffres du backoffice et exécute des actions (backoffice, puis site) sur commande. Même concept que l'assistant du ComBoard Brighter Minds (`comboard/worker/agent.js`, `social/wa`, `tasks.js`, `team.js`), adapté à Ftour.
 
 ## Objectifs
-- Le groupe devient le point d'entrée : une commande `#mrjarvis …` suffit.
+- Le groupe devient le point d'entrée : une commande `#mrjar …` suffit.
 - Notes, tâches, événements et rappels vivent en base (D1) et sont visibles et modifiables dans l'admin.
 - Les écritures sensibles ne s'exécutent qu'après un « OUI » d'un membre autorisé.
 - Tout est tracé (qui, quoi, quand).
@@ -37,7 +37,7 @@ L'équipe du backoffice Ftour Bab Rayan travaille dans un groupe WhatsApp. Jarvi
 - **Worker** : `worker/wa-agent.ts` (routes `/api/wa-agent/*`, secret partagé, jamais ouvertes au public) et `worker/wa-admin.ts` (routes admin : statut, QR, choix du groupe, liste des autorisés, pause).
 - **Sécurité d'envoi** (port de `safe.mjs`) : délai de frappe simulé, plafond quotidien progressif, coupe-circuit après échecs ou 403.
 - **Tables D1** : `wa_state` (statut, numéro, session chiffrée), `wa_group` (jid du groupe activé), `wa_member` (téléphone, nom, niveau `member|admin`, lien optionnel vers un utilisateur admin), `wa_inbox` (message taggé, expéditeur, statut de traitement), `wa_outbox` (texte, cible, statut, tentatives).
-- **Déclencheur** : un message du groupe activé contenant `#mrjarvis` (insensible à la casse). Les DM et les autres groupes sont ignorés.
+- **Déclencheur** : un message du groupe activé contenant `#mrjar` (insensible à la casse). Les DM et les autres groupes sont ignorés.
 - **Rôles** : un numéro absent de `wa_member` reçoit une réponse de refus polie, sans action.
 
 ### 2. Module gestion de projet (modèle comboard `tasks.js`, `team.js`)
@@ -56,7 +56,7 @@ L'équipe du backoffice Ftour Bab Rayan travaille dans un groupe WhatsApp. Jarvi
 - **Limites** : 10 commandes par minute par expéditeur, 8 appels d'outils par commande, historique court.
 
 ### 4. Vie privée
-- Seuls les messages contenant `#mrjarvis` sont enregistrés (`wa_inbox`). Pour les commandes comme « note ce qui vient d'être dit », l'agent joint les 10 messages précédents au moment de la commande, sans les enregistrer ensuite.
+- Seuls les messages contenant `#mrjar` sont enregistrés (`wa_inbox`). Pour les commandes comme « note ce qui vient d'être dit », l'agent joint les 10 messages précédents au moment de la commande, sans les enregistrer ensuite.
 - Purge de `wa_inbox` à 90 jours. Notes et tâches restent jusqu'à suppression.
 - Les membres du groupe sont informés (message d'épinglage proposé dans l'admin).
 
@@ -64,13 +64,13 @@ L'équipe du backoffice Ftour Bab Rayan travaille dans un groupe WhatsApp. Jarvi
 Écriture et appels d'outils fiables demandent mieux que les modèles gratuits du Superassistant. Par défaut un modèle payant bon marché via OpenRouter (comme `deepseek/deepseek-v4-flash` du comboard), réglé par `JARVIS_MODEL`, clé `OPENROUTER_API_KEY` en secret Worker.
 
 ## Phases livrables séparément
-1. Module WhatsApp : agent, routes, page admin (QR, statut, groupe, autorisés). Jarvis répond « présent » à `#mrjarvis`.
+1. Module WhatsApp : agent, routes, page admin (QR, statut, groupe, autorisés). Jarvis répond « présent » à `#mrjar`.
 2. Gestion de projet : tables, API, pages admin, rappels par cron.
 3. Jarvis lecture + outils projet : notes, calendrier, rappels, chiffres, depuis le groupe.
 4. Actions backoffice avec confirmation « OUI », puis actions site via PR.
 
 ## Tests (hermétiques)
-- Analyse du déclencheur `#mrjarvis`, refus des numéros inconnus, ignorer les DM et autres groupes.
+- Analyse du déclencheur `#mrjar`, refus des numéros inconnus, ignorer les DM et autres groupes.
 - File `wa_outbox` : plafond quotidien, coupe-circuit, pas de double envoi.
 - Cron de rappels : fuseau Casablanca, rappel envoyé une seule fois.
 - `jarvis_actions` : expiration, exécution unique, refus si l'expéditeur n'est pas l'auteur ou un `admin`.
