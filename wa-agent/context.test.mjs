@@ -38,3 +38,73 @@ test('hasTag', () => {
   for (const t of ['#MrJar', '  #mrjar ok', 'salut\n#mrjar x']) assert.ok(hasTag(t), t);
   for (const t of ['#mrjarvis', 'x#mrjar', 'mrjar']) assert.ok(!hasTag(t), t);
 });
+
+// ---- classifyMessage / mémoire d'envois (anti-boucle fromMe) ----
+import { classifyMessage, createSentMemory, normalizeOwnJid } from './context.mjs';
+
+const OWN = '212600000000@s.whatsapp.net';
+const G = '120363@g.us';
+const msg = (o = {}) => ({ key: { remoteJid: G, id: 'A1', fromMe: false, participant: '212611111111@s.whatsapp.net', ...o.key }, message: { conversation: o.text ?? 'bonjour' } });
+
+test('normalizeOwnJid strips :device', () => {
+  assert.equal(normalizeOwnJid('212600000000:12@s.whatsapp.net'), OWN);
+  assert.equal(normalizeOwnJid('212600000000@s.whatsapp.net'), OWN);
+  assert.equal(normalizeOwnJid(undefined), '');
+});
+test('fromMe + tag + not sent by Jarvis -> inbox with from=ownJid', () => {
+  const r = classifyMessage({ m: msg({ key: { fromMe: true }, text: '#mrjar oui 3' }), ownJid: OWN, sent: createSentMemory() });
+  assert.deepEqual(r, { action: 'inbox', payload: { id: 'A1', group: G, from: OWN, text: '#mrjar oui 3' } });
+});
+test('fromMe without tag -> ignored (no buffer)', () => {
+  assert.deepEqual(classifyMessage({ m: msg({ key: { fromMe: true }, text: 'salut' }), ownJid: OWN, sent: createSentMemory() }), { action: 'ignore' });
+});
+test('fromMe with id in sent -> ignored', () => {
+  const sent = createSentMemory(); sent.recordId('A1');
+  assert.deepEqual(classifyMessage({ m: msg({ key: { fromMe: true }, text: '#mrjar oui 3' }), ownJid: OWN, sent }), { action: 'ignore' });
+});
+test('fromMe with text in sent (normalized) -> ignored, incl. proposal announcement', () => {
+  const sent = createSentMemory();
+  const ann = 'Proposition #3 : ajouter X — répondez « #mrjar oui 3 » ou « #mrjar non 3 »';
+  sent.recordText(ann);
+  const r = classifyMessage({ m: msg({ key: { fromMe: true, id: 'ZZ' }, text: `  Proposition #3 : ajouter X —   répondez « #mrjar oui 3 » ou « #mrjar non 3 »\n` }), ownJid: OWN, sent });
+  assert.deepEqual(r, { action: 'ignore' });
+});
+test('non-fromMe unchanged: tagged -> inbox with participant', () => {
+  const r = classifyMessage({ m: msg({ text: '#mrjar go' }), ownJid: OWN, sent: createSentMemory() });
+  assert.deepEqual(r, { action: 'inbox', payload: { id: 'A1', group: G, from: '212611111111@s.whatsapp.net', text: '#mrjar go' } });
+});
+test('non-fromMe unchanged: participantAlt preferred, untagged -> buffer', () => {
+  const m = msg({ key: { participantAlt: '212622222222@s.whatsapp.net' }, text: 'hello' });
+  assert.deepEqual(classifyMessage({ m, ownJid: OWN, sent: createSentMemory() }), { action: 'buffer', group: G, text: 'hello' });
+  const t = msg({ key: { participantAlt: '212622222222@s.whatsapp.net' }, text: '#mrjar x' });
+  assert.equal(classifyMessage({ m: t, ownJid: OWN, sent: createSentMemory() }).payload.from, '212622222222@s.whatsapp.net');
+});
+test('non-fromMe is not blocked by sent memory', () => {
+  const sent = createSentMemory(); sent.recordText('#mrjar go'); sent.recordId('A1');
+  assert.equal(classifyMessage({ m: msg({ text: '#mrjar go' }), ownJid: OWN, sent }).action, 'inbox');
+});
+test('non-group ignored (fromMe or not)', () => {
+  assert.equal(classifyMessage({ m: msg({ key: { remoteJid: '212@s.whatsapp.net' }, text: '#mrjar go' }), ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
+  assert.equal(classifyMessage({ m: msg({ key: { remoteJid: '212@s.whatsapp.net', fromMe: true }, text: '#mrjar go' }), ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
+});
+test('missing text or id -> ignored', () => {
+  assert.equal(classifyMessage({ m: { key: { remoteJid: G, id: 'A', fromMe: true }, message: {} }, ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
+  assert.equal(classifyMessage({ m: msg({ key: { id: undefined, fromMe: true }, text: '#mrjar a' }), ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
+});
+test('fromMe tagged but ownJid unknown -> ignored (fail closed)', () => {
+  assert.equal(classifyMessage({ m: msg({ key: { fromMe: true }, text: '#mrjar oui 3' }), ownJid: '', sent: createSentMemory() }).action, 'ignore');
+});
+test('sent memory TTL expires', () => {
+  let t = 0; const sent = createSentMemory({ now: () => t, ttlMs: 600_000 });
+  sent.recordId('I'); sent.recordText('  a   b ');
+  assert.ok(sent.hasId('I')); assert.ok(sent.hasText('a b'));
+  t = 600_001;
+  assert.ok(!sent.hasId('I')); assert.ok(!sent.hasText('a b'));
+});
+test('sent memory bounded, evicts oldest', () => {
+  const sent = createSentMemory({ max: 3 });
+  for (const i of [1, 2, 3, 4]) sent.recordId(`i${i}`);
+  assert.ok(!sent.hasId('i1')); assert.ok(sent.hasId('i4'));
+  for (const i of [1, 2, 3, 4]) sent.recordText(`t${i}`);
+  assert.ok(!sent.hasText('t1')); assert.ok(sent.hasText('t4'));
+});

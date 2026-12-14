@@ -10,7 +10,7 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import { authSnapshot } from './auth-hash.mjs';
 import { deliverBatch } from './deliver.mjs';
-import { hasTag, pushContext, takeContext } from './context.mjs';
+import { classifyMessage, createSentMemory, normalizeOwnJid, pushContext, takeContext } from './context.mjs';
 
 const { API, SECRET } = process.env;
 const AUTH = '/tmp/wa-auth';
@@ -22,6 +22,7 @@ let sock = null, pushTimer = null, lastHash = '', restored = false;
 let state = { status: 'starting', qr: null, phone: null, groups: undefined };
 let loggedOut = false;
 const buffers = new Map(); // contexte par groupe, en mémoire seulement
+const sent = createSentMemory(); // envois récents de Jarvis (anti-boucle fromMe)
 
 async function call(path, method = 'POST', body) {
   const res = await fetch(`${API}/api/wa-agent${path}`, {
@@ -92,16 +93,15 @@ async function connect() {
   });
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return;
+    const ownJid = normalizeOwnJid(sock.user?.id);
     for (const m of messages) {
-      const group = m.key?.remoteJid ?? '';
-      if (!group.endsWith('@g.us') || m.key.fromMe || !m.key.id) continue;
-      const text = m.message?.conversation ?? m.message?.extendedTextMessage?.text;
-      if (!text) continue;
-      const alt = String(m.key.participantAlt ?? '');
-      const from = alt.endsWith('@s.whatsapp.net') ? alt : m.key.participant ?? '';
-      if (!hasTag(text)) { pushContext(buffers, group, text); continue; } // sans tag : jamais envoyé au Worker
-      try { await call('/inbox', 'POST', { id: m.key.id, group, from, text, context: takeContext(buffers, group) }); } catch (e) { console.error('inbox :', e.message); }
-      pushContext(buffers, group, text);
+      const r = classifyMessage({ m, ownJid, sent });
+      if (r.action === 'buffer') pushContext(buffers, r.group, r.text);
+      else if (r.action === 'inbox') {
+        const { id, group, from, text } = r.payload;
+        try { await call('/inbox', 'POST', { id, group, from, text, context: takeContext(buffers, group) }); } catch (e) { console.error('inbox :', e.message); }
+        pushContext(buffers, group, text);
+      }
     }
   });
 }
@@ -114,7 +114,12 @@ async function loop() {
     try {
       const { messages } = await call('/claim', 'POST', {});
       await deliverBatch({
-        send: (m) => sock.sendMessage(m.group, { text: m.text }),
+        send: async (m) => {
+          sent.recordText(m.text); // avant l'envoi : l'upsert peut arriver avant que sendMessage ne résolve
+          const res = await sock.sendMessage(m.group, { text: m.text });
+          sent.recordId(res?.key?.id);
+          return res;
+        },
         report: (b) => call('/sent', 'POST', b),
         sleep: wait,
         log: console.error,
