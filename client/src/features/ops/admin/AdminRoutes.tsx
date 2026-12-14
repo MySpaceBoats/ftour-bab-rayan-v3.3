@@ -12,6 +12,9 @@ import AdminScanProduct from './AdminScanProduct';
 import AdminPayments from './AdminPayments';
 import AdminUtilisateurs from './AdminUtilisateurs';
 import AdminWhatsapp from './AdminWhatsapp';
+import AdminNotes from './pm/AdminNotes';
+import AdminCalendrier from './pm/AdminCalendrier';
+import AdminTachesRappels from './pm/AdminTachesRappels';
 import AdminUnifiedDashboard from './AdminUnifiedDashboard';
 import AdminQRCodes from './AdminQRCodes';
 import AdminRamadanStats from './AdminRamadanStats';
@@ -200,6 +203,12 @@ function AdminSwitch() {
       <Route path="/admin3/utilisateurs" component={AdminUtilisateurs} />
       <Route path="/admin/whatsapp" component={AdminWhatsapp} />
       <Route path="/admin3/whatsapp" component={AdminWhatsapp} />
+      <Route path="/admin/notes" component={AdminNotes} />
+      <Route path="/admin3/notes" component={AdminNotes} />
+      <Route path="/admin/calendrier-equipe" component={AdminCalendrier} />
+      <Route path="/admin3/calendrier-equipe" component={AdminCalendrier} />
+      <Route path="/admin/taches" component={AdminTachesRappels} />
+      <Route path="/admin3/taches" component={AdminTachesRappels} />
       <Route path="/admin/payments" component={AdminPayments} />
       <Route path="/admin3/payments" component={AdminPayments} />
       <Route path="/admin/logs" component={AdminAuditLogs} />
