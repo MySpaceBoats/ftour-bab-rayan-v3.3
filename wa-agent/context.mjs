@@ -43,6 +43,14 @@ export function createSentMemory({ ttlMs = 600_000, max = 200, now = Date.now } 
   };
 }
 
+// Interlocuteur d'un chat individuel : JID téléphone du chat, ou remoteJidAlt pour un chat @lid ; '' pour tout autre chat.
+const peerOf = (m) => {
+  const chat = m?.key?.remoteJid ?? '';
+  if (chat.endsWith('@s.whatsapp.net')) return normalizeOwnJid(chat);
+  if (chat.endsWith('@lid')) return normalizeOwnJid(m.key.remoteJidAlt);
+  return '';
+};
+
 // Groupes ET conversations individuelles (le Worker décide qui est autorisé). Décision pure pour un message entrant : ignore | buffer (contexte) | inbox (vers le Worker).
 // Un message fromMe n'est accepté que s'il est tagué ET absent de la mémoire des envois de Jarvis (jamais d'auto-confirmation).
 export function classifyMessage({ type, m, ownJid, sent }) {
@@ -53,12 +61,8 @@ export function classifyMessage({ type, m, ownJid, sent }) {
   if (!id) return { action: 'ignore' };
   const isGroup = group.endsWith('@g.us');
   // Interlocuteur d'un chat individuel : JID téléphone du chat, ou remoteJidAlt pour un chat @lid ; tout autre type de chat est ignoré.
-  let peer = '';
-  if (!isGroup) {
-    if (group.endsWith('@s.whatsapp.net')) peer = normalizeOwnJid(group);
-    else if (group.endsWith('@lid')) peer = normalizeOwnJid(m.key.remoteJidAlt);
-    if (!peer) return { action: 'ignore' };
-  }
+  const peer = isGroup ? '' : peerOf(m);
+  if (!isGroup && !peer) return { action: 'ignore' };
   const text = m.message?.conversation ?? m.message?.extendedTextMessage?.text;
   if (!text) return { action: 'ignore' };
   if (m.key.fromMe) {
@@ -72,4 +76,27 @@ export function classifyMessage({ type, m, ownJid, sent }) {
   const from = alt.endsWith('@s.whatsapp.net') ? alt : m.key.participant ?? '';
   if (!hasTag(text)) return { action: 'buffer', group, text };
   return { action: 'inbox', payload: { id, group, from, text } };
+}
+
+// Historique : entrée à envoyer au Worker pour un chat activé (le Worker refiltre). Jamais pour un envoi de Jarvis ni hors 'notify'.
+export function historyEntry({ type, m, ownJid, sent, historyChats }) {
+  if (type !== 'notify') return null;
+  const chat = m?.key?.remoteJid ?? '';
+  const id = m?.key?.id;
+  if (!id || !historyChats.has(chat)) return null;
+  const text = m.message?.conversation ?? m.message?.extendedTextMessage?.text;
+  if (!text) return null;
+  const isGroup = chat.endsWith('@g.us');
+  const peer = isGroup ? '' : peerOf(m);
+  if (!isGroup && !peer) return null;
+  let from;
+  if (m.key.fromMe) {
+    if (!ownJid || sent.hasId(id) || sent.hasText(text)) return null;
+    from = ownJid;
+  } else if (isGroup) {
+    const alt = String(m.key.participantAlt ?? '');
+    from = alt.endsWith('@s.whatsapp.net') ? alt : m.key.participant ?? '';
+  } else from = peer;
+  const secs = Number(m.messageTimestamp);
+  return { id, chat, from, name: String(m.pushName ?? '').slice(0, 80), text, ts: Number.isFinite(secs) && secs > 0 ? secs * 1000 : Date.now() };
 }

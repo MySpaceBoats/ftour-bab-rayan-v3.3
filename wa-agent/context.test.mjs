@@ -172,3 +172,42 @@ test('hey jarvis: group -> inbox; fromMe outside memory -> inbox, in sent -> ign
   assert.equal(classifyMessage({ type: 'notify', m: msg({ key: { fromMe: true }, text: 'hey jarvis oui' }), ownJid: OWN, sent }).action, 'ignore');
   assert.equal(classifyMessage({ type: 'notify', m: msg({ text: 'salut' }), ownJid: OWN, sent: createSentMemory() }).action, 'buffer');
 });
+
+// ---- historyEntry : messages des conversations activées ----
+import { historyEntry } from './context.mjs';
+
+const HC = new Set([G]);
+const he = (o = {}) => historyEntry({ type: 'notify', m: o.m ?? msg(o), ownJid: OWN, sent: o.sent ?? createSentMemory(), historyChats: o.hc ?? HC });
+test('historyEntry: chat not enabled -> null', () => {
+  assert.equal(he({ hc: new Set(['other@g.us']) }), null);
+  assert.equal(he({ hc: new Set() }), null);
+});
+test('historyEntry: enabled group, untagged and tagged -> entry, from = participantAlt', () => {
+  const key = { participantAlt: '212622222222@s.whatsapp.net', participant: '99@lid' };
+  assert.deepEqual(he({ key, text: 'salut' }), { id: 'A1', chat: G, from: '212622222222@s.whatsapp.net', name: '', text: 'salut', ts: he({ key, text: 'salut' }).ts });
+  assert.equal(he({ key, text: '#mrjar go' }).text, '#mrjar go');
+  assert.equal(he({ key: { participant: '99@lid' }, text: 'x' }).from, '99@lid');
+});
+test('historyEntry: fromMe outside sent -> from = ownJid; in sent (id or text) -> null', () => {
+  assert.equal(he({ key: { fromMe: true }, text: 'moi' }).from, OWN);
+  const s1 = createSentMemory(); s1.recordId('A1');
+  assert.equal(he({ key: { fromMe: true }, text: 'moi', sent: s1 }), null);
+  const s2 = createSentMemory(); s2.recordText('moi');
+  assert.equal(he({ key: { fromMe: true }, text: 'moi', sent: s2 }), null);
+});
+test('historyEntry: type append, no id, no text -> null', () => {
+  assert.equal(historyEntry({ type: 'append', m: msg(), ownJid: OWN, sent: createSentMemory(), historyChats: HC }), null);
+  assert.equal(he({ key: { id: undefined } }), null);
+  assert.equal(he({ m: { key: { remoteJid: G, id: 'A1' }, message: { imageMessage: {} } } }), null);
+});
+test('historyEntry: private @lid with remoteJidAlt -> chat is the @lid jid; without -> null', () => {
+  const LID = '555@lid';
+  const hc = new Set([LID]);
+  const r = he({ hc, key: { remoteJid: LID, remoteJidAlt: '212633333333@s.whatsapp.net' }, text: 'yo' });
+  assert.equal(r.chat, LID); assert.equal(r.from, '212633333333@s.whatsapp.net');
+  assert.equal(he({ hc, key: { remoteJid: LID }, text: 'yo' }), null);
+});
+test('historyEntry: ts from seconds, name capped at 80', () => {
+  assert.equal(he({ m: { ...msg(), messageTimestamp: 1_800_000_000 } }).ts, 1_800_000_000_000);
+  assert.equal(he({ m: { ...msg(), pushName: 'n'.repeat(200) } }).name.length, 80);
+});

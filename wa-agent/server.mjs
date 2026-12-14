@@ -10,7 +10,7 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import { authSnapshot } from './auth-hash.mjs';
 import { deliverBatch } from './deliver.mjs';
-import { classifyMessage, createSentMemory, normalizeOwnJid, pushContext, sendRecorded, takeContext } from './context.mjs';
+import { classifyMessage, createSentMemory, historyEntry, normalizeOwnJid, pushContext, sendRecorded, takeContext } from './context.mjs';
 
 const { API, SECRET } = process.env;
 const AUTH = '/tmp/wa-auth';
@@ -23,6 +23,7 @@ let state = { status: 'starting', qr: null, phone: null, groups: undefined };
 let loggedOut = false;
 const buffers = new Map(); // contexte par groupe, en mémoire seulement
 const sent = createSentMemory(); // envois récents de Jarvis (anti-boucle fromMe)
+let historyChats = new Set(); // conversations dont l'historique est activé (autorité : le Worker)
 
 async function call(path, method = 'POST', body) {
   const res = await fetch(`${API}/api/wa-agent${path}`, {
@@ -39,6 +40,11 @@ async function call(path, method = 'POST', body) {
 async function pushState(patch = {}) {
   state = { ...state, ...patch };
   try { await call('/state', 'POST', state); } catch (e) { console.error('état :', e.message); }
+}
+
+// Remplace la liste ; en cas d'erreur on garde l'ancienne (le Worker reste l'autorité). Aucun texte de message n'est loggé.
+async function refreshHistoryChats() {
+  try { historyChats = new Set((await call('/history-chats', 'GET')).chats ?? []); } catch (e) { console.error('history-chats :', e.message); }
 }
 
 // ---- Session ----
@@ -94,6 +100,8 @@ async function connect() {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     const ownJid = normalizeOwnJid(sock.user?.id);
     for (const m of messages) {
+      const h = historyEntry({ type, m, ownJid, sent, historyChats });
+      if (h) { try { await call('/history', 'POST', h); } catch (e) { console.error('history :', e.message); } } // perte acceptée, pas de file
       const r = classifyMessage({ type, m, ownJid, sent });
       if (r.action === 'buffer') pushContext(buffers, r.group, r.text);
       else if (r.action === 'inbox') {
@@ -110,6 +118,7 @@ async function connect() {
 async function loop() {
   for (;;) {
     await wait(5_000);
+    await refreshHistoryChats();
     if (loggedOut || state.status !== 'connected') continue;
     try {
       const { messages } = await call('/claim', 'POST', {});
@@ -136,7 +145,7 @@ http.createServer((req, res) => {
 // Démarrage : sans session restaurée on ne se connecte pas (on écraserait la session sauvegardée par un QR neuf).
 if (!API || !SECRET) { console.error('API et SECRET requis'); } else {
   for (;;) {
-    try { await restoreAuth(); await connect(); break; } catch (e) { console.error('démarrage :', e.message); await wait(10_000); }
+    try { await restoreAuth(); await refreshHistoryChats(); await connect(); break; } catch (e) { console.error('démarrage :', e.message); await wait(10_000); }
   }
   loop();
 }
