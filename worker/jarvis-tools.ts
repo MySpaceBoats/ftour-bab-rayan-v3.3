@@ -18,6 +18,7 @@ const optMs = (v: unknown) => (v == null || v === "" ? null : toMs(v));
 const fmt = (ms: number | null) => (ms == null ? null : formatCasablanca(ms));
 
 const DOMAINES = ["reservations", "dons", "benevoles", "commandes"] as const;
+const DEAD = "status NOT IN ('cancelled','canceled','rejected','refused','declined','failed','expired')";
 const ORDER_TABLES = ["t_orders", "t_terroir_orders", "t_shop_orders"] as const;
 
 async function chiffres(db: D1Like, domaine: unknown, edition: unknown): Promise<unknown> {
@@ -39,19 +40,19 @@ async function chiffres(db: D1Like, domaine: unknown, edition: unknown): Promise
         return { domaine, edition: ed, count: r.n, total_mad: r.total };
     }
     if (domaine === "reservations") {
-        const r = await one(`SELECT COUNT(*) AS n, COALESCE(SUM(seats_total), 0) AS seats FROM t_restaurant_reservations WHERE 1=1${win("date")}`, ...wp);
+        const r = await one(`SELECT COUNT(*) AS n, COALESCE(SUM(seats_total), 0) AS seats FROM t_restaurant_reservations WHERE ${DEAD}${win("date")}`, ...wp);
         return { domaine, edition: ed, count: r.n, seats_total: r.seats };
     }
     if (domaine === "benevoles") {
         const r = ed === null
-            ? await one("SELECT COUNT(*) AS n FROM t_volunteers")
-            : await one("SELECT COUNT(*) AS n FROM t_volunteers WHERE day_id IN (SELECT id FROM t_ramadan_days WHERE edition = ?)", ed);
+            ? await one(`SELECT COUNT(*) AS n FROM t_volunteers WHERE ${DEAD}`)
+            : await one(`SELECT COUNT(*) AS n FROM t_volunteers WHERE ${DEAD} AND day_id IN (SELECT id FROM t_ramadan_days WHERE edition = ?)`, ed);
         return { domaine, edition: ed, count: r.n };
     }
     const parts: Record<string, { count: number; total_mad: number }> = {};
     let count = 0, total = 0;
     for (const t of ORDER_TABLES) {
-        const r = await one(`SELECT COUNT(*) AS n, COALESCE(SUM(total_amount), 0) AS total FROM ${t} WHERE 1=1${win("created_at")}`, ...wp);
+        const r = await one(`SELECT COUNT(*) AS n, COALESCE(SUM(total_amount), 0) AS total FROM ${t} WHERE ${DEAD}${win("created_at")}`, ...wp);
         parts[t] = { count: r.n, total_mad: r.total };
         count += r.n; total += r.total;
     }
@@ -81,7 +82,7 @@ export function jarvisTools(db: D1Like, actor: Actor, now: number): Tool[] {
             run: async () => (await listReminders(db)).map(r => ({ ...r, due_at: fmt(r.due_at), created_at: fmt(r.created_at), sent_at: fmt(r.sent_at) })) },
         { name: "reminder_cancel", description: "Annule un rappel.", parameters: obj({ id: num("id du rappel") }, ["id"]),
             run: async a => { await cancelReminder(db, Number(a.id), who); return { ok: true }; } },
-        { name: "chiffres", description: "Chiffres agrégés (comptes et montants, jamais de données personnelles).", parameters: obj({ domaine: { type: "string", enum: [...DOMAINES] }, edition: num("numéro d'édition, optionnel") }, ["domaine"]),
+        { name: "chiffres", description: "Chiffres agrégés (comptes et montants, jamais de données personnelles). Exclut les statuts cancelled, canceled, rejected, refused, declined, failed, expired (réservations, bénévoles, commandes) ; dons : seulement received.", parameters: obj({ domaine: { type: "string", enum: [...DOMAINES] }, edition: num("numéro d'édition, optionnel") }, ["domaine"]),
             run: async a => chiffres(db, a.domaine, a.edition) },
     ];
 }

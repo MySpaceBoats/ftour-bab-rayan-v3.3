@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeWaDb } from "./wa-test-utils";
 import { jarvisTools } from "./jarvis-tools";
-import { casablancaToMs } from "./pm-time";
 
 const actor = { phone: "212600000000", name: "Sara", level: "admin" as const };
 const NOW = Date.UTC(2026, 11, 14, 10, 0);
@@ -10,16 +9,16 @@ const setup = async () => {
     const x = async (s: string, ...p: unknown[]) => { await db.prepare(s).bind(...p).run(); };
     await x("CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY, date TEXT, edition INTEGER)");
     await x("CREATE TABLE donations_v2 (id INTEGER PRIMARY KEY, amount TEXT, status TEXT, created_at TEXT, donor_name TEXT, donor_email TEXT)");
-    await x("CREATE TABLE t_restaurant_reservations (id INTEGER PRIMARY KEY, seats_total INTEGER, date TEXT)");
-    await x("CREATE TABLE t_volunteers (id INTEGER PRIMARY KEY, day_id INTEGER, name TEXT)");
-    for (const t of ["t_orders", "t_terroir_orders", "t_shop_orders"]) await x(`CREATE TABLE ${t} (id INTEGER PRIMARY KEY, total_amount REAL, created_at TEXT)`);
+    await x("CREATE TABLE t_restaurant_reservations (id INTEGER PRIMARY KEY, seats_total INTEGER, date TEXT, status TEXT)");
+    await x("CREATE TABLE t_volunteers (id INTEGER PRIMARY KEY, day_id INTEGER, name TEXT, status TEXT)");
+    for (const t of ["t_orders", "t_terroir_orders", "t_shop_orders"]) await x(`CREATE TABLE ${t} (id INTEGER PRIMARY KEY, total_amount REAL, created_at TEXT, status TEXT)`);
     await x("INSERT INTO t_ramadan_days VALUES (1,'2026-02-18',12),(2,'2026-02-19',12),(3,'2025-03-01',11)");
     await x("INSERT INTO donations_v2 (amount,status,created_at,donor_name,donor_email) VALUES ('100','received','2026-02-18T10:00:00Z','A','a@x'),('50.5','received','2026-02-19T23:00:00Z','B','b@x'),('999','pending','2026-02-18T10:00:00Z','C','c@x'),('7','received','2025-03-01T10:00:00Z','D','d@x')");
-    await x("INSERT INTO t_restaurant_reservations VALUES (1,4,'2026-02-18'),(2,6,'2026-02-19'),(3,9,'2025-03-01')");
-    await x("INSERT INTO t_volunteers VALUES (1,1,'v'),(2,2,'w'),(3,3,'z')");
-    await x("INSERT INTO t_orders VALUES (1,10,'2026-02-18T09:00:00Z')");
-    await x("INSERT INTO t_terroir_orders VALUES (1,20,'2026-02-19T09:00:00Z')");
-    await x("INSERT INTO t_shop_orders VALUES (1,30,'2025-03-01T09:00:00Z')");
+    await x("INSERT INTO t_restaurant_reservations VALUES (1,4,'2026-02-18','submitted'),(2,6,'2026-02-19','confirmed'),(3,9,'2025-03-01','submitted'),(4,50,'2026-02-18','cancelled')");
+    await x("INSERT INTO t_volunteers VALUES (1,1,'v','registered'),(2,2,'w','registered'),(3,3,'z','registered'),(4,1,'q','cancelled')");
+    await x("INSERT INTO t_orders VALUES (1,10,'2026-02-18T09:00:00Z','reserved'),(2,500,'2026-02-18T09:00:00Z','cancelled')");
+    await x("INSERT INTO t_terroir_orders VALUES (1,20,'2026-02-19T09:00:00Z','created'),(2,500,'2026-02-19T09:00:00Z','rejected')");
+    await x("INSERT INTO t_shop_orders VALUES (1,30,'2025-03-01T09:00:00Z','reserved'),(2,500,'2025-03-01T09:00:00Z','failed')");
     const tools = jarvisTools(db, actor, NOW);
     const t = (n: string) => tools.find(y => y.name === n)!;
     return { db, tools, t };
@@ -40,12 +39,13 @@ describe("jarvisTools", () => {
         expect(((await db.prepare("SELECT author FROM pm_notes").all()).results as any[])[0].author).toBe("Sara");
     });
     it("reminder_add stocke l'instant Casablanca", async () => {
-        const { t } = await setup();
+        const { t, db } = await setup();
         await t("reminder_add").run({ text: "x", due: "2026-12-20T18:00" });
         const rows = (await t("reminders_list").run({})) as any[];
         expect(rows).toHaveLength(1);
         expect(rows[0].due_at).toBeTruthy();
-        expect(casablancaToMs("2026-12-20T18:00")).not.toBeNull();
+        const raw = (await db.prepare("SELECT due_at FROM pm_reminders").all()).results as any[];
+        expect(raw[0].due_at).toBe(Date.UTC(2026, 11, 20, 17, 0));
     });
     it("reminder_add date invalide : erreur lisible", async () => {
         const { t } = await setup();
