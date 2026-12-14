@@ -2,9 +2,11 @@ import type { D1Like } from "./gallery-d1";
 import { readOnlySql } from "./superassistant-tools";
 
 // Accès lecture seule du propriétaire à la base D1. Module de sécurité : en cas de doute, on refuse.
+// Toute nouvelle table ou vue contenant des identifiants/secrets doit être ajoutée à cette liste.
 export const PROTECTED_TABLES: readonly string[] = [
     "wa_state", "hub_login_tokens", "hub_sessions", "hub_account_tokens", "hub_credentials", "hub_auth_attempts",
     "t_reservation_payment_tokens", "t_qr_tokens", "t_feedback_campaign_recipients", "jarvis_actions",
+    "t_payment_methods_config", "t_audit_logs", "pm_audit",
 ];
 const SENSITIVE = /password|token|secret|session|hash/i;
 const GUARD = new RegExp(`\\b(?:${PROTECTED_TABLES.join("|")})\\b|\\bsqlite_\\w+|\\bpragma_\\w+|\\w*(?:password|token|secret|session|hash)\\w*`, "i");
@@ -13,7 +15,10 @@ const MAX_ROWS = 200, MAX_CHARS = 6000, CUT = "… (tronqué : agrège ou filtre
 export function guardSql(sql: unknown): string {
     // Garde sur le texte brut d'abord (commentaires inclus), puis validation lecture seule.
     if (GUARD.test(String(sql ?? ""))) throw new Error("requête refusée : table ou colonne protégée");
-    return readOnlySql(sql);
+    const q = readOnlySql(sql);
+    // Pas de * (renommage positionnel de colonnes sensibles) hors count(*).
+    if (q.replace(/count\s*\(\s*\*\s*\)/gi, "").includes("*")) throw new Error("requête refusée : nomme les colonnes (pas de *)");
+    return q;
 }
 
 export function cleanRows(rows: Record<string, unknown>[]): Record<string, unknown>[] {
@@ -21,14 +26,18 @@ export function cleanRows(rows: Record<string, unknown>[]): Record<string, unkno
 }
 
 export async function queryDb(db: D1Like, sql: unknown): Promise<string> {
-    const { results } = await db.prepare(guardSql(sql)).all<Record<string, unknown>>();
-    const out = JSON.stringify(cleanRows(results.slice(0, MAX_ROWS)));
-    return out.length > MAX_CHARS ? out.slice(0, MAX_CHARS - CUT.length - 1) + "\n" + CUT : out;
+    const { results } = await db.prepare(`SELECT * FROM (${guardSql(sql)}) LIMIT ${MAX_ROWS + 1}`).all<Record<string, unknown>>();
+    let out = JSON.stringify(cleanRows(results.slice(0, MAX_ROWS)));
+    if (results.length > MAX_ROWS) out += "\n… au moins 1 ligne de plus : agrège ou filtre";
+    if (out.length <= MAX_CHARS) return out;
+    let cut = out.slice(0, MAX_CHARS - CUT.length - 1);
+    if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
+    return cut + "\n" + CUT;
 }
 
 export async function dbSchema(db: D1Like, table?: unknown): Promise<string> {
     if (table === undefined || table === null || table === "") {
-        const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all<{ name: string }>();
+        const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY name").all<{ name: string }>();
         return results.map(r => r.name).filter(n => !PROTECTED_TABLES.includes(n)).join("\n");
     }
     const t = String(table);
