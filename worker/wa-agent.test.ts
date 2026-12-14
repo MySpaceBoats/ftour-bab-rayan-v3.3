@@ -6,7 +6,7 @@ import { proposeAction } from "./jarvis-actions";
 import { answerCommand } from "./jarvis";
 import { handleInbound, handleWaAgentRequest, neutralizeTag, type WaEnv } from "./wa-agent";
 import { hasTag } from "./wa-core";
-import { enabledChats, enableChat } from "./wa-history";
+import { disableChat, disabledChats } from "./wa-history";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
 const G = "120363@g.us";
@@ -604,55 +604,56 @@ describe("historique", () => {
     const hist = (body: unknown) => handleWaAgentRequest(req("/history", "POST", body), env(), {})!;
     const histCount = async () => (await d.prepare("SELECT COUNT(*) AS n FROM wa_history").first<{ n: number }>())!.n;
 
-    it("owner enables, replay says already enabled", async () => {
-        await handleInbound(d, msg({ id: "h1", text: "#mrjar historique on" }), NOW);
-        expect(await queued()).toEqual(["Historique activé pour cette conversation (30 jours)."]);
-        expect(await enabledChats(d)).toEqual([G]);
+    it("owner off then on: opt-out set, then lifted", async () => {
+        await handleInbound(d, msg({ id: "h1", text: "#mrjar historique off" }), NOW);
+        expect(await queued()).toEqual(["Historique désactivé et effacé pour cette conversation."]);
+        expect(await disabledChats(d)).toEqual([G]);
         await handleInbound(d, msg({ id: "h2", text: "#mrjar historique on" }), NOW + 120_000);
-        expect((await queued())[1]).toBe("Historique déjà activé.");
+        expect((await queued())[1]).toBe("Historique réactivé.");
+        expect(await disabledChats(d)).toEqual([]);
     });
 
     it("works with the hey jarvis trigger", async () => {
-        await handleInbound(d, msg({ id: "h1", text: "hey jarvis historique on" }), NOW);
-        expect(await enabledChats(d)).toEqual([G]);
-        expect(await queued()).toEqual(["Historique activé pour cette conversation (30 jours)."]);
+        await handleInbound(d, msg({ id: "h1", text: "hey jarvis historique off" }), NOW);
+        expect(await disabledChats(d)).toEqual([G]);
+        expect(await queued()).toEqual(["Historique désactivé et effacé pour cette conversation."]);
     });
 
     it("non-owner member and non-owner admin get read-only", async () => {
         await s.addMember(d, { phone: "212677777777", name: "Sara", level: "member" });
         await s.addMember(d, { phone: "212688888888", name: "Adm", level: "admin" });
-        await handleInbound(d, msg({ id: "h1", from: "212677777777@s.whatsapp.net", text: "#mrjar historique on" }), NOW);
-        await handleInbound(d, msg({ id: "h2", from: "212688888888@s.whatsapp.net", text: "#mrjar historique on" }), NOW + 1000);
+        await handleInbound(d, msg({ id: "h1", from: "212677777777@s.whatsapp.net", text: "#mrjar historique off" }), NOW);
+        await handleInbound(d, msg({ id: "h2", from: "212688888888@s.whatsapp.net", text: "#mrjar historique off" }), NOW + 1000);
         expect(await queued()).toEqual(["Lecture seule : l'historique est réservé au propriétaire."]);
-        expect(await enabledChats(d)).toEqual([]);
+        expect(await disabledChats(d)).toEqual([]);
     });
 
-    it("statut then off clears the chat", async () => {
+    it("statut, off clears and blocks, on restarts from zero", async () => {
         await handleInbound(d, msg({ id: "h1", text: "#mrjar historique statut" }), NOW);
-        await handleInbound(d, msg({ id: "h2", text: "#mrjar historique on" }), NOW + 1000);
         expect((await hist({ id: "w1", chat: G, from: OK, text: "bonjour", ts: NOW })).status).toBe(200);
         await handleInbound(d, msg({ id: "h3", text: "#mrjar historique statut" }), NOW + 2000);
         await handleInbound(d, msg({ id: "h4", text: "#mrjar historique off" }), NOW + 3000);
+        await handleInbound(d, msg({ id: "h5", text: "#mrjar historique statut" }), NOW + 4000);
+        expect(await (await hist({ id: "w2", chat: G, from: OK, text: "bloqué", ts: NOW })).json()).toEqual({ result: "ignored" });
+        await handleInbound(d, msg({ id: "h6", text: "#mrjar historique on" }), NOW + 5000);
         const q = await queued();
-        expect(q[0]).toBe("Historique : non activé.");
-        expect(q[2]).toMatch(/^Historique : activé, 1 messages?, depuis le \d{2}\/\d{2}\.$/);
-        expect(q[3]).toBe("Historique désactivé et effacé.");
+        expect(q[0]).toMatch(/^Historique : enregistré \(0 message\)\.$/);
+        expect(q[1]).toMatch(/^Historique : enregistré \(1 message, depuis le \d{2}\/\d{2}\)\.$/);
+        expect(q[2]).toBe("Historique désactivé et effacé pour cette conversation.");
+        expect(q[3]).toBe("Historique : désactivé pour cette conversation.");
+        expect(q[4]).toBe("Historique réactivé.");
         expect(await histCount()).toBe(0);
-        expect(await enabledChats(d)).toEqual([]);
+        expect(await (await hist({ id: "w3", chat: G, from: OK, text: "neuf", ts: Date.now() })).json()).toEqual({ result: "stored" });
     });
 
-    it("off on a never-enabled chat says so; off from another jid leaves rows and says so", async () => {
+    it("DM @lid: off only affects that jid", async () => {
         await handleInbound(d, msg({ id: "o1", text: "#mrjar historique off" }), NOW);
-        expect((await queued())[0]).toBe("Historique : non activé ici.");
-        await enableChat(d, "99999@lid", "x", NOW);
-        await d.prepare("INSERT INTO wa_history(chat_jid, wa_id, phone, sender_name, text, ts, created_at) VALUES (?,?,?,?,?,?,?)").bind("99999@lid", "z1", "1", "n", "t", NOW, NOW).run();
-        await handleInbound(d, msg({ id: "o2", text: "#mrjar historique off" }), NOW + 120_000);
-        expect((await queued())[1]).toBe("Historique : non activé ici.");
+        expect(await (await hist({ id: "z1", chat: "99999@lid", from: OK, text: "privé", ts: Date.now() })).json()).toEqual({ result: "stored" });
+        expect(await disabledChats(d)).toEqual([G]);
         expect(await histCount()).toBe(1);
     });
 
     it("non-member sender is stored with a ~ prefix", async () => {
-        await enableChat(d, G, "x", NOW);
         await hist({ id: "n1", chat: G, from: "212699999999@s.whatsapp.net", name: "Reda", text: "a", ts: Date.now() });
         await hist({ id: "n2", chat: G, from: "212699999999@s.whatsapp.net", text: "b", ts: Date.now() });
         await hist({ id: "n3", chat: G, from: "", text: "c", ts: Date.now() });
@@ -661,7 +662,6 @@ describe("historique", () => {
     });
 
     it("command text is never stored", async () => {
-        await enableChat(d, G, "x", NOW);
         await handleInbound(d, msg({ id: "h1", text: "#mrjar historique statut" }), NOW);
         expect(await histCount()).toBe(0);
         expect(await (await hist({ id: "w1", chat: G, from: OK, text: "#mrjar historique off" })).json()).toEqual({ result: "ignored" });
@@ -670,21 +670,21 @@ describe("historique", () => {
     });
 
     it("echo of the command is ignored; neutralized reply cannot disable", async () => {
-        await enableChat(d, G, "x", NOW);
         await d.prepare("INSERT INTO wa_outbox(group_jid, text, created_at) VALUES (?, ?, ?)").bind(G, "#mrjar historique off", NOW).run();
         expect(await handleInbound(d, msg({ id: "e1", text: "#mrjar historique off" }), NOW + 1000)).toBe("ignored");
-        expect(await enabledChats(d)).toEqual([G]);
+        expect(await disabledChats(d)).toEqual([]);
         await handleInbound(d, msg({ id: "e2", text: "#mrjar dis-le" }), NOW + 2000, async () => "#mrjar historique off");
         expect(await queued()).toContain("mrjar historique off");
-        expect(await enabledChats(d)).toEqual([G]);
+        expect(await disabledChats(d)).toEqual([]);
     });
 
     it("routes: auth, list, store/ignore, member name, validation", async () => {
         expect((await handleWaAgentRequest(req("/history-chats", "GET", undefined, "nope"), env(), {}))!.status).toBe(401);
-        expect(await (await handleWaAgentRequest(req("/history-chats", "GET"), env(), {}))!.json()).toEqual({ chats: [] });
+        expect(await (await handleWaAgentRequest(req("/history-chats", "GET"), env(), {}))!.json()).toEqual({ disabled: [] });
+        await disableChat(d, G, NOW);
         expect(await (await hist({ id: "w0", chat: G, from: OK, text: "salut" })).json()).toEqual({ result: "ignored" });
-        await enableChat(d, G, "x", NOW);
-        expect(await (await handleWaAgentRequest(req("/history-chats", "GET"), env(), {}))!.json()).toEqual({ chats: [G] });
+        expect(await (await handleWaAgentRequest(req("/history-chats", "GET"), env(), {}))!.json()).toEqual({ disabled: [G] });
+        await d.prepare("DELETE FROM wa_chat_history").run();
         expect(await (await hist({ id: "w1", chat: G, from: OK, name: "Pseudo", text: "salut", ts: Date.now() })).json()).toEqual({ result: "stored" });
         expect(await (await hist({ id: "w2", chat: G, from: "212699999999@s.whatsapp.net", name: "Inconnu", text: "yo", ts: Date.now() })).json()).toEqual({ result: "stored" });
         expect(await (await hist({ id: "w3", chat: G, from: OK, text: "#mrjar salut", ts: Date.now() })).json()).toEqual({ result: "stored" });

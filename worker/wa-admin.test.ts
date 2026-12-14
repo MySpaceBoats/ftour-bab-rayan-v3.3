@@ -141,13 +141,13 @@ describe("historique Jarvis", () => {
     it("GET expose comptes et dates, jamais le texte", async () => {
         const h = await import("./wa-history");
         const now = Date.now();
-        await h.enableChat(d, G, "212600000000", now - 1000);
+        await h.disableChat(d, "off@g.us", now);
         await h.recordHistory(d, { id: "a", chat: G, phone: "212611111111", name: "A", text: "secret un", ts: now - 500 }, now);
         await h.recordHistory(d, { id: "b", chat: G, phone: "212611111111", name: "A", text: "secret deux", ts: now - 400 }, now);
         const res = (await call("GET"))!;
         const raw = await res.clone().text();
         const body: any = await res.json();
-        expect(body.history).toEqual([{ chat_jid: G, enabled_at: now - 1000, count: 2, oldest: now - 500 }]);
+        expect(body.history).toEqual([{ chat_jid: G, count: 2, oldest: now - 500, disabled: false }, { chat_jid: "off@g.us", count: 0, oldest: null, disabled: true }]);
         expect(raw).not.toContain("secret");
     });
 

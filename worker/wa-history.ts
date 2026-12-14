@@ -13,31 +13,32 @@ export function parseHistoryCommand(text: string): "on" | "off" | "statut" | nul
     return m ? (m[1].toLowerCase() as "on" | "off" | "statut") : null;
 }
 
-/** true si nouvellement activé, false si déjà actif (enabled_at conservé). */
-export async function enableChat(db: D1Like, chat: string, by: string, now: number): Promise<boolean> {
-    const r = await db.prepare("INSERT OR IGNORE INTO wa_chat_history(chat_jid, enabled, enabled_at, enabled_by) VALUES (?, 1, ?, ?) RETURNING chat_jid")
-        .bind(chat, now, by).first();
-    return !!r;
+/** Historique enregistré par défaut ; wa_chat_history ne porte que les opt-out (enabled=0). Réactive : true si un opt-out existait. */
+export async function enableChat(db: D1Like, chat: string, _by: string, _now: number): Promise<boolean> {
+    // ponytail: _by/_now conservés pour la signature d'appel, plus stockés (la ligne est supprimée).
+    const r = await db.prepare("DELETE FROM wa_chat_history WHERE chat_jid=? RETURNING enabled").bind(chat).first<{ enabled: number }>();
+    return !!r && r.enabled === 0;
 }
 
-/** true si le chat était activé (sinon rien n'a été désactivé). */
-export async function disableChat(db: D1Like, chat: string): Promise<boolean> {
-    const existed = !!(await db.prepare("SELECT 1 AS x FROM wa_chat_history WHERE chat_jid=?").bind(chat).first());
+/** Pose l'opt-out et efface l'historique du chat ; toujours true. */
+export async function disableChat(db: D1Like, chat: string, now: number): Promise<boolean> {
     // Drapeau d'abord : un recordHistory concurrent est alors rejeté et ne peut pas réinsérer après l'opt-out.
-    await db.prepare("DELETE FROM wa_chat_history WHERE chat_jid=?").bind(chat).run();
+    await db.prepare(
+        "INSERT INTO wa_chat_history(chat_jid, enabled, enabled_at, enabled_by) VALUES (?, 0, ?, '') ON CONFLICT(chat_jid) DO UPDATE SET enabled=0, enabled_at=excluded.enabled_at"
+    ).bind(chat, now).run();
     await db.prepare("DELETE FROM wa_history WHERE chat_jid=?").bind(chat).run();
-    return existed;
+    return true;
 }
 
-export async function chatStatus(db: D1Like, chat: string, now: number): Promise<{ enabled: boolean; count: number; enabledAt: number | null }> {
-    const c = await db.prepare("SELECT enabled_at FROM wa_chat_history WHERE chat_jid=? AND enabled=1").bind(chat).first<{ enabled_at: number }>();
-    if (!c) return { enabled: false, count: 0, enabledAt: null };
-    const n = await db.prepare("SELECT COUNT(*) AS n FROM wa_history WHERE chat_jid=? AND ts>=?").bind(chat, now - 30 * DAY).first<{ n: number }>();
-    return { enabled: true, count: n?.n ?? 0, enabledAt: c.enabled_at };
+export async function chatStatus(db: D1Like, chat: string, now: number): Promise<{ enabled: boolean; count: number; since: number | null }> {
+    const off = await db.prepare("SELECT 1 AS x FROM wa_chat_history WHERE chat_jid=? AND enabled=0").bind(chat).first();
+    if (off) return { enabled: false, count: 0, since: null };
+    const n = await db.prepare("SELECT COUNT(*) AS n, MIN(ts) AS since FROM wa_history WHERE chat_jid=? AND ts>=?").bind(chat, now - 30 * DAY).first<{ n: number; since: number | null }>();
+    return { enabled: true, count: n?.n ?? 0, since: n?.since ?? null };
 }
 
-export async function enabledChats(db: D1Like): Promise<string[]> {
-    return (await db.prepare("SELECT chat_jid FROM wa_chat_history WHERE enabled=1 ORDER BY chat_jid").all<{ chat_jid: string }>()).results.map(r => r.chat_jid);
+export async function disabledChats(db: D1Like): Promise<string[]> {
+    return (await db.prepare("SELECT chat_jid FROM wa_chat_history WHERE enabled=0 ORDER BY chat_jid").all<{ chat_jid: string }>()).results.map(r => r.chat_jid);
 }
 
 export async function recordHistory(
@@ -51,7 +52,7 @@ export async function recordHistory(
     if (ts < now - 30 * DAY) return false;
     const r = await db.prepare(
         `INSERT OR IGNORE INTO wa_history(chat_jid, wa_id, phone, sender_name, text, ts, created_at)
-         SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM wa_chat_history WHERE chat_jid=? AND enabled=1)
+         SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM wa_chat_history WHERE chat_jid=? AND enabled=0)
          RETURNING id`
     ).bind(m.chat, m.id, m.phone, m.name, text, ts, now, m.chat).first();
     return !!r;
@@ -104,11 +105,16 @@ export async function purgeHistory(db: D1Like, now: number, days = 30): Promise<
     await db.prepare("DELETE FROM wa_history WHERE ts<?").bind(now - days * DAY).run();
 }
 
-/** Comptes uniquement, jamais de texte. */
-export async function historySummary(db: D1Like, now: number): Promise<{ chat_jid: string; enabled_at: number; count: number; oldest: number | null }[]> {
-    return (await db.prepare(
-        `SELECT c.chat_jid AS chat_jid, c.enabled_at AS enabled_at, COUNT(h.id) AS count, MIN(h.ts) AS oldest
-         FROM wa_chat_history c LEFT JOIN wa_history h ON h.chat_jid=c.chat_jid AND h.ts>=?
-         WHERE c.enabled=1 GROUP BY c.chat_jid ORDER BY c.chat_jid`
-    ).bind(now - 30 * DAY).all<{ chat_jid: string; enabled_at: number; count: number; oldest: number | null }>()).results;
+/** Comptes uniquement, jamais de texte. Un chat par ligne s'il a des messages ; les opt-out sont signalés (disabled). */
+export async function historySummary(db: D1Like, now: number): Promise<{ chat_jid: string; count: number; oldest: number | null; disabled: boolean }[]> {
+    const rows = (await db.prepare(
+        `SELECT h.chat_jid AS chat_jid, COUNT(*) AS count, MIN(h.ts) AS oldest,
+                EXISTS (SELECT 1 FROM wa_chat_history c WHERE c.chat_jid=h.chat_jid AND c.enabled=0) AS disabled
+         FROM wa_history h WHERE h.ts>=? GROUP BY h.chat_jid
+         UNION ALL
+         SELECT c.chat_jid, 0, NULL, 1 FROM wa_chat_history c
+         WHERE c.enabled=0 AND NOT EXISTS (SELECT 1 FROM wa_history h WHERE h.chat_jid=c.chat_jid AND h.ts>=?)
+         ORDER BY chat_jid`
+    ).bind(now - 30 * DAY, now - 30 * DAY).all<{ chat_jid: string; count: number; oldest: number | null; disabled: number }>()).results;
+    return rows.map(r => ({ ...r, disabled: !!r.disabled }));
 }

@@ -4,7 +4,7 @@ import * as store from "./wa-store";
 import { answerCommand, rateLimitReply, type JarvisEnv } from "./jarvis";
 import type { Actor } from "./jarvis-tools";
 import type { GhEnv } from "./superassistant-tools";
-import { chatStatus, disableChat, enableChat, enabledChats, parseHistoryCommand, recordHistory } from "./wa-history";
+import { chatStatus, disableChat, enableChat, disabledChats, parseHistoryCommand, recordHistory } from "./wa-history";
 import { ACTIONS } from "./jarvis-registry";
 import { cancelAction, claimForExecution, finishAction, pendingFor } from "./jarvis-actions";
 
@@ -129,11 +129,11 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
                 if (lim !== null) { if (lim) await store.enqueue(db, m.group, lim, now); return; }
                 let text: string;
                 if (actor.level !== "admin") text = "Lecture seule : l'historique est réservé au propriétaire.";
-                else if (hc === "on") text = (await enableChat(db, m.group, actor.phone, now)) ? "Historique activé pour cette conversation (30 jours)." : "Historique déjà activé.";
-                else if (hc === "off") text = (await disableChat(db, m.group)) ? "Historique désactivé et effacé." : "Historique : non activé ici.";
+                else if (hc === "on") { await enableChat(db, m.group, actor.phone, now); text = "Historique réactivé."; }
+                else if (hc === "off") { await disableChat(db, m.group, now); text = "Historique désactivé et effacé pour cette conversation."; }
                 else {
                     const st = await chatStatus(db, m.group, now);
-                    text = st.enabled ? `Historique : activé, ${st.count} messages, depuis le ${dayMonth(st.enabledAt!)}.` : "Historique : non activé.";
+                    text = st.enabled ? `Historique : enregistré (${st.count} message${st.count > 1 ? "s" : ""}${st.since ? `, depuis le ${dayMonth(st.since)}` : ""}).` : "Historique : désactivé pour cette conversation.";
                 }
                 if (actor.level !== "admin" && await db.prepare("SELECT 1 AS x FROM wa_outbox WHERE group_jid=? AND text=? AND created_at > ? LIMIT 1").bind(m.group, text, now - 60_000).first()) return;
                 await store.enqueue(db, m.group, text, now);
@@ -200,7 +200,7 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
             const answer: AnswerFn = answerOverride ?? (a => answerCommand(env, db, a, now));
             return json({ result: await handleInbound(db, { id: body.id, group: body.group, from: body.from, text: body.text, context: boundContext(body.context) }, now, answer, waitUntil, { ...env, DB: db }) });
         }
-        if (route === "/history-chats" && request.method === "GET") return json({ chats: await enabledChats(db) });
+        if (route === "/history-chats" && request.method === "GET") return json({ disabled: await disabledChats(db) });
         if (route === "/history" && request.method === "POST") {
             if (![body.id, body.chat, body.text].every(str)) return json({ error: "Champs invalides" }, 400);
             if (hasTag(body.text) && parseHistoryCommand(stripTag(body.text)) !== null) return json({ result: "ignored" });

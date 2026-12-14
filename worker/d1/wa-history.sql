@@ -1,4 +1,4 @@
--- Historique de conversation Jarvis (opt-in par chat). Idempotent. Appliquer : wrangler d1 execute ftour-bab-rayan-prod-db --remote --file worker/d1/wa-history.sql
+-- Historique de conversation Jarvis (par défaut pour tous les chats ; wa_chat_history = opt-out, enabled=0). Idempotent. Appliquer : wrangler d1 execute ftour-bab-rayan-prod-db --remote --file worker/d1/wa-history.sql
 CREATE TABLE IF NOT EXISTS wa_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_jid TEXT NOT NULL,

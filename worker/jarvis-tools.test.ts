@@ -3,7 +3,7 @@ import { fakeWaDb } from "./wa-test-utils";
 import * as store from "./wa-store";
 import { jarvisTools, READ_ONLY_TOOLS } from "./jarvis-tools";
 import { runAgent } from "./agent-loop";
-import { enableChat, recordHistory } from "./wa-history";
+import { disableChat, recordHistory } from "./wa-history";
 
 const actor = { phone: "212600000000", name: "Sara", level: "admin" as const };
 const NOW = Date.UTC(2026, 11, 14, 10, 0);
@@ -221,22 +221,26 @@ describe("outils d'historique", () => {
         jarvisTools(db, { ...actor, level }, NOW, chat).find(t => t.name === "history_recent")!;
     const search = (db: any, chat?: string) => jarvisTools(db, { ...actor, level: "member" }, NOW, chat).find(t => t.name === "history_search")!;
 
-    it("non activé : message dédié", async () => {
+    it("chat jamais vu : lisible par défaut (vide)", async () => {
         const db = fakeWaDb();
-        expect(await mk(db, G).run({})).toBe("Historique non activé ici.");
-        expect(await search(db, G).run({ query: "x" })).toBe("Historique non activé ici.");
+        expect(await mk(db, G).run({})).toBe("Aucun message trouvé.");
+        expect(await search(db, G).run({ query: "x" })).toBe("Aucun message trouvé.");
     });
-    it("sans chat : non activé", async () => {
+    it("opt-out : refus des deux outils", async () => {
         const db = fakeWaDb();
-        await enableChat(db, G, "x", NOW - 1000);
         await rec(db, "a", G, "dattes");
-        expect(await mk(db).run({})).toBe("Historique non activé ici.");
-        expect(await search(db).run({ query: "dattes" })).toBe("Historique non activé ici.");
+        await disableChat(db, G, NOW);
+        expect(await mk(db, G).run({})).toBe("Historique désactivé pour cette conversation.");
+        expect(await search(db, G).run({ query: "dattes" })).toBe("Historique désactivé pour cette conversation.");
+    });
+    it("sans chat : refus", async () => {
+        const db = fakeWaDb();
+        await rec(db, "a", G, "dattes");
+        expect(await mk(db).run({})).toBe("Historique désactivé pour cette conversation.");
+        expect(await search(db).run({ query: "dattes" })).toBe("Historique désactivé pour cette conversation.");
     });
     it("limité au chat courant, format [date] Nom: texte, paramètre chat ignoré", async () => {
         const db = fakeWaDb();
-        await enableChat(db, G, "x", NOW - 5000);
-        await enableChat(db, OTHER, "x", NOW - 5000);
         await rec(db, "a", G, "achète des dattes");
         await rec(db, "b", OTHER, "secret ailleurs");
         const out = String(await mk(db, G).run({}));
@@ -250,18 +254,15 @@ describe("outils d'historique", () => {
     });
     it("résultat vide", async () => {
         const db = fakeWaDb();
-        await enableChat(db, G, "x", NOW - 5000);
         expect(await mk(db, G).run({})).toBe("Aucun message trouvé.");
     });
     it("chat privé @lid", async () => {
         const db = fakeWaDb();
-        await enableChat(db, "99999@lid", "x", NOW - 5000);
         await rec(db, "a", "99999@lid", "bonjour privé", "");
         expect(String(await mk(db, "99999@lid").run({}))).toContain("bonjour privé");
     });
     it("since invalide : rejette", async () => {
         const db = fakeWaDb();
-        await enableChat(db, G, "x", NOW - 5000);
         await expect(search(db, G).run({ query: "a", since: "hier" })).rejects.toThrow(/Date invalide/);
         await expect(search(db, G).run({ query: "a", until: "n'importe quoi" })).rejects.toThrow(/Date invalide/);
     });
