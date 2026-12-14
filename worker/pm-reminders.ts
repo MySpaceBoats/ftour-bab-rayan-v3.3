@@ -21,8 +21,17 @@ export async function sendDueReminders(db: D1Like, now: number): Promise<number>
             .bind(now, r.id)
             .first<{ id: number }>();
         if (!won) continue;
-        await enqueue(db, group.jid, `Rappel : ${r.text}`, now);
-        n++;
+        try {
+            await enqueue(db, group.jid, `Rappel : ${r.text}`, now);
+            n++;
+        } catch {
+            // Release the claim so the next tick retries; keep going with the others.
+            try {
+                await db.prepare("UPDATE pm_reminders SET status='pending', sent_at=NULL WHERE id=? AND status='sent'").bind(r.id).run();
+            } catch {
+                /* nothing more to do; surfaced by the stuck row */
+            }
+        }
     }
     return n;
 }

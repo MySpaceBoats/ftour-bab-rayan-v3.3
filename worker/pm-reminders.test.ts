@@ -48,4 +48,28 @@ describe("sendDueReminders", () => {
         expect(await sendDueReminders(db, NOW)).toBe(0);
         expect(await outbox(db)).toHaveLength(0);
     });
+    it("un enqueue en échec libère le rappel, les autres partent, le retry n'envoie qu'une fois", async () => {
+        const real = fakeWaDb();
+        await setGroup(real, "g@g.us", "Equipe");
+        await addReminder(real, { text: "A", due_at: NOW - 2 }, NOW - 10);
+        await addReminder(real, { text: "B", due_at: NOW - 1 }, NOW - 10);
+        let failed = false;
+        const db = {
+            ...real,
+            prepare: (q: string) => {
+                if (!failed && q.includes("INSERT INTO wa_outbox")) {
+                    failed = true;
+                    throw new Error("boom");
+                }
+                return real.prepare(q);
+            },
+        } as typeof real;
+        expect(await sendDueReminders(db, NOW)).toBe(1);
+        const st = Object.fromEntries((await listReminders(real)).map(r => [r.text, r.status]));
+        expect(st).toEqual({ A: "pending", B: "sent" });
+        expect(await outbox(real)).toEqual([{ group_jid: "g@g.us", text: "Rappel : B" }]);
+        expect(await sendDueReminders(db, NOW)).toBe(1);
+        expect(await sendDueReminders(db, NOW)).toBe(0);
+        expect((await outbox(real)).map(o => o.text)).toEqual(["Rappel : B", "Rappel : A"]);
+    });
 });
