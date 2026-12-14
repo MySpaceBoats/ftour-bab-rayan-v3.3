@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import { fakeWaDb } from "./wa-test-utils";
+import {
+    chatStatus, disableChat, enableChat, enabledChats, historySummary, parseHistoryCommand,
+    purgeHistory, recentHistory, recordHistory, searchHistory,
+} from "./wa-history";
+
+const NOW = Date.UTC(2026, 11, 14, 10, 0);
+const G = "120363@g.us";
+const DAY = 86_400_000;
+const msg = (id: string, text: string, ts = NOW - 1000, chat = G) => ({ id, chat, phone: "212600000000", name: "Sara", text, ts });
+const count = async (db: any, chat?: string) =>
+    (await db.prepare(chat ? "SELECT COUNT(*) c FROM wa_history WHERE chat_jid=?" : "SELECT COUNT(*) c FROM wa_history").bind(...(chat ? [chat] : [])).first()).c;
+
+describe("parseHistoryCommand", () => {
+    it("parse", () => {
+        expect(parseHistoryCommand("historique on")).toBe("on");
+        expect(parseHistoryCommand("Historique OFF.")).toBe("off");
+        expect(parseHistoryCommand("historique statut")).toBe("statut");
+        for (const t of ["historique", "historique on maintenant", "résume l'historique"]) expect(parseHistoryCommand(t)).toBeNull();
+    });
+});
+
+describe("recordHistory", () => {
+    it("ignore un chat non activé", async () => {
+        const db = fakeWaDb();
+        expect(await recordHistory(db, msg("a", "salut"), NOW)).toBe(false);
+        expect(await count(db)).toBe(0);
+    });
+    it("enregistre, dédoublonne, valide", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "212600000000", NOW);
+        expect(await recordHistory(db, msg("a", "salut"), NOW)).toBe(true);
+        expect(await recordHistory(db, msg("a", "salut"), NOW)).toBe(false);
+        expect(await count(db)).toBe(1);
+        expect(await recordHistory(db, msg("b", "   "), NOW)).toBe(false);
+        expect(await recordHistory(db, msg("c", "x".repeat(3000)), NOW)).toBe(true);
+        expect((await db.prepare("SELECT text FROM wa_history WHERE wa_id='c'").first<any>()).text.length).toBe(2000);
+        expect(await recordHistory(db, msg("d", "futur", NOW + 3_600_000), NOW)).toBe(true);
+        expect((await db.prepare("SELECT ts FROM wa_history WHERE wa_id='d'").first<any>()).ts).toBe(NOW);
+        expect(await recordHistory(db, msg("e", "vieux", NOW - 31 * DAY), NOW)).toBe(false);
+    });
+});
+
+describe("enable/disable", () => {
+    it("enableChat idempotent", async () => {
+        const db = fakeWaDb();
+        expect(await enableChat(db, G, "x", NOW)).toBe(true);
+        expect(await enableChat(db, G, "x", NOW + 5000)).toBe(false);
+        expect((await chatStatus(db, G)).enabledAt).toBe(NOW);
+    });
+    it("disableChat supprime et isole", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "x", NOW);
+        await enableChat(db, "other@g.us", "x", NOW);
+        await recordHistory(db, msg("a", "un"), NOW);
+        await recordHistory(db, msg("b", "deux", NOW - 1000, "other@g.us"), NOW);
+        await disableChat(db, G);
+        expect(await count(db, G)).toBe(0);
+        expect(await count(db, "other@g.us")).toBe(1);
+        expect(await enabledChats(db)).toEqual(["other@g.us"]);
+        expect((await chatStatus(db, G)).enabled).toBe(false);
+        await enableChat(db, G, "x", NOW + 9000);
+        const s = await chatStatus(db, G);
+        expect(s.count).toBe(0);
+        expect(s.enabledAt).toBe(NOW + 9000);
+    });
+});
+
+describe("searchHistory", () => {
+    it("LIKE échappé, filtres, requête vide", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "x", NOW);
+        const texts = ["1000 euros", "100% sûr", "axb", "a_b", "it's ok", "back\\slash"];
+        for (const [i, t] of texts.entries()) await recordHistory(db, msg(`m${i}`, t, NOW - (10 - i) * 1000), NOW);
+        const q = (query: string, extra = {}) => searchHistory(db, G, { query, limit: 50, ...extra }, NOW);
+        const r1 = await q("100%");
+        expect(r1).toContain("100% sûr");
+        expect(r1).not.toContain("1000");
+        const r2 = await q("a_b");
+        expect(r2).toContain("a_b");
+        expect(r2).not.toContain("axb");
+        expect(await q("it's")).toContain("it's ok");
+        expect(await q("\\")).toContain("back\\slash");
+        await expect(q("")).rejects.toThrow("Requête vide");
+        expect(await q("a", { since: NOW + 1 })).toBe("");
+        expect(await q("a", { until: NOW - 100_000 })).toBe("");
+        expect(await q("zzz")).toBe("");
+    });
+});
+
+describe("recentHistory", () => {
+    it("plafonne, garde les plus récents, chronologique, isolé", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "x", NOW);
+        await enableChat(db, "other@g.us", "x", NOW);
+        for (let i = 0; i < 200; i++) await recordHistory(db, msg(`m${i}`, `${String(i).padStart(3, "0")}`.padEnd(300, "z"), NOW - (300 - i) * 1000), NOW);
+        await recordHistory(db, msg("o", "AUTRE", NOW - 500, "other@g.us"), NOW);
+        const out = await recentHistory(db, G, 500, NOW);
+        expect(out.length).toBeLessThanOrEqual(6000);
+        expect(out).not.toContain("AUTRE");
+        const lines = out.split("\n");
+        expect(lines.length).toBeLessThanOrEqual(100);
+        expect(lines[lines.length - 1]).toContain("199z");
+        const nums = lines.map(l => Number(/Sara: (\d{3})/.exec(l)![1]));
+        expect(nums).toEqual([...nums].sort((a, b) => a - b));
+        expect(nums[0]).toBeGreaterThan(100);
+        expect(lines[0]).toMatch(/^\[.+\] Sara: /);
+    });
+});
+
+describe("purge / summary", () => {
+    it("purge ts < now-30j", async () => {
+        const db = fakeWaDb();
+        await db.prepare("INSERT INTO wa_history(chat_jid, wa_id, text, ts, created_at) VALUES (?, 'old', 't', ?, 0), (?, 'new', 't', ?, 0)")
+            .bind(G, NOW - 31 * DAY, G, NOW - 29 * DAY).run();
+        await purgeHistory(db, NOW);
+        expect((await db.prepare("SELECT wa_id FROM wa_history").all<any>()).results.map(r => r.wa_id)).toEqual(["new"]);
+    });
+    it("historySummary sans texte", async () => {
+        const db = fakeWaDb();
+        await enableChat(db, G, "x", NOW);
+        await recordHistory(db, msg("a", "secret", NOW - 5000), NOW);
+        const s = await historySummary(db);
+        expect(s).toEqual([{ chat_jid: G, enabled_at: NOW, count: 1, oldest: NOW - 5000 }]);
+        expect(s[0]).not.toHaveProperty("text");
+    });
+});
