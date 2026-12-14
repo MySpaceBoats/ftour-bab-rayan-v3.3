@@ -212,13 +212,13 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
             return json({ result: (await recordHistory(db, { id: body.id, chat: body.chat, phone, name, text: body.text, ts }, now)) ? "stored" : "ignored" });
         }
         if (route === "/claim" && request.method === "POST") {
-            const rows = await store.claimOutbox(db, now, 5, Number(env.WA_DAILY_MAX) || 60);
+            const rows = await store.claimOutbox(db, now, 5, Number(env.WA_DAILY_MAX) || 0);
             return json({ messages: rows.map(r => ({ id: r.id, group: r.group_jid, text: r.text, typingMs: typingMs(r.text) })) });
         }
         if (route === "/sent" && request.method === "POST") {
             if (typeof body.id !== "number" || typeof body.ok !== "boolean") return json({ error: "Champs invalides" }, 400);
             await store.markSent(db, body.id, body.ok, now, str(body.error) ? body.error : undefined);
-            if (body.forbidden) await store.pauseFor(db, 6, now);
+            if (body.forbidden) console.warn("jarvis: WhatsApp a refusé un envoi (403)");
             return json({ ok: true });
         }
     } catch {

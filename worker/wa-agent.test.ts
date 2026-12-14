@@ -135,11 +135,39 @@ describe("handleWaAgentRequest", () => {
         expect((await handleWaAgentRequest(req("/session", "GET"), { ...env(), WA_SESSION_KEY: undefined }, {}))!.status).toBe(503);
     });
 
-    it("POST /sent forbidden pauses the line", async () => {
-        const id = await s.enqueue(d, G, "x", Date.now());
+    it("POST /sent forbidden no longer pauses the line", async () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const id = await s.enqueue(d, G, "secret text", Date.now());
+        await s.enqueue(d, G, "y", Date.now());
         const r = (await handleWaAgentRequest(req("/sent", "POST", { id, ok: false, error: "403", forbidden: true }), env(), {}))!;
         expect(r.status).toBe(200);
-        expect((await s.getState(d)).paused_until).toBeGreaterThan(Date.now());
+        expect((await s.getState(d)).paused_until).toBe(0);
+        expect(warn).toHaveBeenCalledWith("jarvis: WhatsApp a refusé un envoi (403)");
+        expect(JSON.stringify(warn.mock.calls)).not.toContain("secret");
+        warn.mockRestore();
+        const c = (await (await handleWaAgentRequest(req("/claim"), env(), {}))!.json()) as { messages: unknown[] };
+        expect(c.messages.length).toBeGreaterThan(0);
+    });
+
+    async function seed200() {
+        for (let i = 0; i < 200; i++) {
+            const id = await s.enqueue(d, G, `s${i}`, Date.now());
+            await s.claimOutbox(d, Date.now(), 1);
+            await s.markSent(d, id, true, Date.now());
+        }
+        await s.enqueue(d, G, "next", Date.now());
+    }
+
+    it("POST /claim has no cap without WA_DAILY_MAX", async () => {
+        await seed200();
+        const j = (await (await handleWaAgentRequest(req("/claim"), env(), {}))!.json()) as { messages: unknown[] };
+        expect(j.messages).toHaveLength(1);
+    });
+
+    it("POST /claim honours WA_DAILY_MAX as a kill switch", async () => {
+        await seed200();
+        const j = (await (await handleWaAgentRequest(req("/claim"), { ...env(), WA_DAILY_MAX: "5" }, {}))!.json()) as { messages: unknown[] };
+        expect(j.messages).toEqual([]);
     });
 
     it("non-object JSON bodies give 400", async () => {

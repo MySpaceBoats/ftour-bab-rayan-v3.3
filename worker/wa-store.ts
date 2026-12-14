@@ -90,14 +90,17 @@ export async function sentLast24h(db: D1Like, now: number): Promise<number> {
     return r?.n ?? 0;
 }
 
-export async function claimOutbox(db: D1Like, now: number, limit = 5, max = 60): Promise<WaOut[]> {
+export async function claimOutbox(db: D1Like, now: number, limit = 5, max = 0): Promise<WaOut[]> {
     await db.prepare("UPDATE wa_outbox SET status='failed', error='abandonné' WHERE status='sending' AND claimed_at < ? AND tries >= ?")
         .bind(now - STALE, MAX_RETAKE_TRIES).run();
     const st = await getState(db);
     if (now < st.paused_until) return [];
-    const lineDays = st.line_start ? Math.max(0, Math.floor((now - Date.parse(st.line_start)) / DAY)) : 0;
-    const room = dailyCap(lineDays, max) - (await sentLast24h(db, now));
-    const n = Math.min(limit, room);
+    // max <= 0 ou non fini : aucun plafond quotidien (WA_DAILY_MAX > 0 = interrupteur de secours).
+    let n = limit;
+    if (Number.isFinite(max) && max > 0) {
+        const lineDays = st.line_start ? Math.max(0, Math.floor((now - Date.parse(st.line_start)) / DAY)) : 0;
+        n = Math.min(limit, dailyCap(lineDays, max) - (await sentLast24h(db, now)));
+    }
     if (n <= 0) return [];
     const { results } = await db.prepare(
         `SELECT id FROM wa_outbox WHERE status='queued' OR (status='sending' AND claimed_at < ? AND tries < ?) ORDER BY id LIMIT ?`

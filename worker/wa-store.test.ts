@@ -71,11 +71,37 @@ describe("wa-store", () => {
             await s.claimOutbox(d, NOW, 1, 60).then(() => s.markSent(d, id, true, NOW));
         }
         await s.enqueue(d, "g@g.us", "late", NOW);
-        expect(await s.claimOutbox(d, NOW + MIN)).toEqual([]);
+        expect(await s.claimOutbox(d, NOW + MIN, 5, 60)).toEqual([]);
         const q = await d.prepare("SELECT status FROM wa_outbox WHERE text='late'").first<{ status: string }>();
         expect(q?.status).toBe("queued");
         // past 24h the window frees
-        expect((await s.claimOutbox(d, NOW + DAY + MIN)).map(x => x.text)).toEqual(["late"]);
+        expect((await s.claimOutbox(d, NOW + DAY + MIN, 5, 60)).map(x => x.text)).toEqual(["late"]);
+    });
+
+    async function seedSent(n: number) {
+        for (let i = 0; i < n; i++) {
+            const id = await s.enqueue(d, "g@g.us", `s${i}`, NOW);
+            await s.claimOutbox(d, NOW, 1);
+            await s.markSent(d, id, true, NOW);
+        }
+        await s.enqueue(d, "g@g.us", "next", NOW);
+    }
+
+    it("no daily cap by default (max 0)", async () => {
+        await seedSent(200);
+        expect((await s.claimOutbox(d, NOW + MIN, 5)).map(x => x.text)).toEqual(["next"]);
+    });
+
+    it("explicit max keeps the ramped cap", async () => {
+        await seedSent(60);
+        expect(await s.claimOutbox(d, NOW + MIN, 5, 60)).toEqual([]);
+    });
+
+    it("manual pause blocks whatever max", async () => {
+        await s.enqueue(d, "g@g.us", "x", NOW);
+        await s.pauseFor(d, 1, NOW);
+        expect(await s.claimOutbox(d, NOW + MIN, 5)).toEqual([]);
+        expect(await s.claimOutbox(d, NOW + MIN, 5, 60)).toEqual([]);
     });
 
     it("pauseFor blocks until it expires", async () => {
