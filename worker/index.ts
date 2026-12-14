@@ -67,6 +67,7 @@ import { handleSuperAssistantRequest } from './superassistant';
 import { handleWaAgentRequest } from './wa-agent';
 import { handleWaAdminRequest } from './wa-admin';
 import { purgeInbox } from './wa-store';
+import { sendDueReminders } from './pm-reminders';
 import { keepWaAgentAlive } from './wa-container';
 export { HubChat } from './hub-chat';
 export { Sandbox } from '@cloudflare/sandbox';
@@ -178,6 +179,11 @@ export default {
       } catch (e) {
         console.error('[cron] wa inbox purge failed', e);
       }
+    }
+    try {
+      if (env.DB) await sendDueReminders(env.DB, Date.now());
+    } catch (e) {
+      console.error('[cron] pm reminders failed', e);
     }
     try {
       await keepWaAgentAlive(env);
