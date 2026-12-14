@@ -63,7 +63,15 @@ async function chiffres(db: D1Like, domaine: unknown, edition: unknown): Promise
     return { domaine, edition: ed, count, total_mad: total, par_table: parts };
 }
 
+/** Liste blanche des outils en lecture seule : tout autre outil (écriture, futur ajout) est réservé aux admins. */
+export const READ_ONLY_TOOLS: readonly string[] = ["notes_list", "tasks_list", "events_list", "reminders_list", "chiffres"];
+
 export function jarvisTools(db: D1Like, actor: Actor, now: number): Tool[] {
+    const all = buildTools(db, actor, now);
+    return actor.level === "admin" ? all : all.filter(t => READ_ONLY_TOOLS.includes(t.name));
+}
+
+function buildTools(db: D1Like, actor: Actor, now: number): Tool[] {
     const who = actor.name || actor.phone;
     return [
         { name: "note_add", description: "Ajoute une note au projet.", parameters: obj({ text: str("texte de la note") }, ["text"]),

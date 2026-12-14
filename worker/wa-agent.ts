@@ -19,6 +19,7 @@ const clip = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 200);
 async function confirm(db: D1Like, actor: Actor, c: { verdict: "yes" | "no"; id?: number }, now: number, env?: ExecEnv): Promise<{ text: string; executed: boolean }> {
     const who = { phone: actor.phone, level: actor.level };
     const say = (text: string) => ({ text, executed: false });
+    if (actor.level !== "admin") return say("Lecture seule : cette action est réservée aux admins.");
     let id = c.id;
     if (id === undefined) {
         const pend = await pendingFor(db, actor.phone, now);

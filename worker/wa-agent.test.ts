@@ -170,7 +170,7 @@ describe("/state groups normalisation", () => {
 });
 
 describe("confirmation oui/non", () => {
-    const SARA = { phone: "212611111111", level: "member" as const };
+    const SARA = { phone: "212611111111", level: "admin" as const };
     const OMAR = { phone: "212622222222", level: "member" as const };
     const jid = (p: string) => p + "@s.whatsapp.net";
     let n = 0;
@@ -180,12 +180,13 @@ describe("confirmation oui/non", () => {
     const status = async (id: number) => ((await d.prepare("SELECT status, result FROM jarvis_actions WHERE id=?").bind(id).first()) as any);
     const propose = (author: { phone: string; level: "member" | "admin" }, now = NOW) =>
         proposeAction(d, { kind: "day_set_capacity", payload: { day_number: 12, capacity: 250 }, summary: "Fixer la capacité du jour 12 à 250", author }, now);
+    const READONLY = "Lecture seule : cette action est réservée aux admins.";
     const noModel = () => vi.fn(async () => "MODEL");
 
     beforeEach(async () => {
         await d.prepare("CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY, day_number INTEGER, date TEXT, capacity INTEGER, registered_count INTEGER, is_open INTEGER, updated_at TEXT)").run();
         await d.prepare("INSERT INTO t_ramadan_days VALUES (7,12,'2027-02-28',100,0,1,NULL)").run();
-        await s.addMember(d, { phone: SARA.phone, name: "Sara", level: "member" });
+        await s.addMember(d, { phone: SARA.phone, name: "Sara", level: "admin" });
         await s.addMember(d, { phone: OMAR.phone, name: "Omar", level: "member" });
     });
 
@@ -238,11 +239,12 @@ describe("confirmation oui/non", () => {
     });
 
     it("admin rétrogradé: ne peut pas confirmer son site_pr, reste pending", async () => {
+        await d.prepare("UPDATE wa_member SET level='member' WHERE phone=?").bind(SARA.phone).run();
         const id = await proposeAction(d, { kind: "site_pr", payload: { title: "t", files: [{ path: "a.md", content: "x" }] }, summary: "Ouvrir une PR", author: { phone: SARA.phone, level: "admin" } }, NOW);
         const f = vi.fn(); vi.stubGlobal("fetch", f);
         try {
             await say(SARA.phone, `#mrjar oui ${id}`, NOW + 1000, { DB: d, GITHUB_TOKEN: "tok", GITHUB_REPO: "o/r" });
-            expect(await queued()).toEqual(["Réservé aux admins."]);
+            expect(await queued()).toEqual([READONLY]);
             expect((await status(id)).status).toBe("pending");
             expect(f).not.toHaveBeenCalled();
         } finally { vi.unstubAllGlobals(); }
@@ -268,7 +270,18 @@ describe("confirmation oui/non", () => {
     it("un membre non auteur est refusé avec un id, l'action reste pending", async () => {
         const id = await propose(SARA);
         await say(OMAR.phone, `#mrjar oui ${id}`, NOW + 1000, { DB: d });
-        expect(await queued()).toEqual(["Seul l'auteur ou un admin peut confirmer."]);
+        expect(await queued()).toEqual([READONLY]);
+        expect((await status(id)).status).toBe("pending");
+        expect(await cap(7)).toBe(100);
+    });
+
+    it("un membre, même auteur d'une ancienne proposition, est en lecture seule: ni claim ni cancel", async () => {
+        const id = await propose({ phone: OMAR.phone, level: "member" });
+        await say(OMAR.phone, "#mrjar oui", NOW + 1000, { DB: d });
+        await say(OMAR.phone, `#mrjar oui ${id}`, NOW + 2000, { DB: d });
+        await say(OMAR.phone, "#mrjar non", NOW + 3000, { DB: d });
+        await say(OMAR.phone, `#mrjar non ${id}`, NOW + 4000, { DB: d });
+        expect(await queued()).toEqual([READONLY, READONLY, READONLY, READONLY]);
         expect((await status(id)).status).toBe("pending");
         expect(await cap(7)).toBe(100);
     });
@@ -308,7 +321,7 @@ describe("confirmation oui/non", () => {
         await say(SARA.phone, "#mrjar annule", NOW + 3000);
         const q = await queued();
         expect(q.slice(-2)).toEqual(["Annulé.", "Rien à annuler."]);
-        expect(q[0]).toBe("Rien à annuler.");
+        expect(q[0]).toBe(READONLY);
         expect(await cap(7)).toBe(100);
     });
 

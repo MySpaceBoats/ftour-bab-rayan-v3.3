@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fakeWaDb } from "./wa-test-utils";
 import * as store from "./wa-store";
-import { jarvisTools } from "./jarvis-tools";
+import { jarvisTools, READ_ONLY_TOOLS } from "./jarvis-tools";
+import { runAgent } from "./agent-loop";
 
 const actor = { phone: "212600000000", name: "Sara", level: "admin" as const };
 const NOW = Date.UTC(2026, 11, 14, 10, 0);
@@ -166,10 +167,34 @@ describe("jarvisTools", () => {
         await expect(t("propose_action").run({ kind: "day_set_open", payload: { day_number: 999, open: true } })).rejects.toThrow(/jour/);
         expect(((await db.prepare("SELECT COUNT(*) AS n FROM jarvis_actions").first()) as any).n).toBe(0);
     });
-    it("propose_action respecte le niveau de l'acteur", async () => {
+    it("admin: 12 outils, écritures comprises", async () => {
+        const { tools } = await setup();
+        expect(tools.map(t => t.name).sort()).toEqual(["chiffres", "event_add", "events_list", "note_add", "notes_list", "propose_action", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list"]);
+    });
+    it("member: seulement les lectures, aucun outil d'écriture", async () => {
         const { db } = await setup();
-        const member = jarvisTools(db, { ...actor, level: "member" }, NOW).find(y => y.name === "propose_action")!;
-        await expect(member.run({ kind: "site_pr", payload: { title: "t", files: [{ path: "a.md", content: "x" }] } })).rejects.toThrow(/admins/);
+        const names = jarvisTools(db, { ...actor, level: "member" }, NOW).map(t => t.name).sort();
+        expect(names).toEqual([...READ_ONLY_TOOLS].sort());
+        expect(names).toEqual(["chiffres", "events_list", "notes_list", "reminders_list", "tasks_list"]);
+        for (const w of ["note_add", "task_add", "task_done", "event_add", "reminder_add", "reminder_cancel", "propose_action"]) expect(names).not.toContain(w);
+    });
+    it("member: un appel d'écriture par le modèle échoue comme outil inconnu, aucune ligne créée", async () => {
+        const { db } = await setup();
+        const calls = [
+            { id: "a", function: { name: "propose_action", arguments: JSON.stringify({ kind: "day_set_open", payload: { day_number: 1, open: true } }) } },
+            { id: "b", function: { name: "note_add", arguments: JSON.stringify({ text: "x" }) } },
+        ];
+        const f = vi.fn()
+            .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "", tool_calls: calls } }] }), { status: 200 }))
+            .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 }));
+        vi.stubGlobal("fetch", f);
+        try {
+            const ps = [{ name: "p", url: "http://x", key: "k", extra: {}, models: ["m"] }];
+            expect(await runAgent(ps, "sys", [{ role: "user", content: "go" }], jarvisTools(db, { ...actor, level: "member" }, NOW))).toBe("ok");
+            const second = JSON.parse((f.mock.calls[1][1] as any).body).messages.filter((m: any) => m.role === "tool");
+            expect(second.map((m: any) => m.content)).toEqual(["erreur : outil inconnu", "erreur : outil inconnu"]);
+        } finally { vi.unstubAllGlobals(); }
+        expect(((await db.prepare("SELECT COUNT(*) AS n FROM jarvis_actions").first()) as any).n).toBe(0);
+        expect(((await db.prepare("SELECT COUNT(*) AS n FROM pm_notes").first()) as any).n).toBe(0);
     });
 });
-
