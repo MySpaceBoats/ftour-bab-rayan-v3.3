@@ -136,3 +136,25 @@ describe("actions Jarvis", () => {
         expect(((await (await call("GET"))!.json()) as any).actions).toEqual([]);
     });
 });
+
+describe("historique Jarvis", () => {
+    it("GET expose comptes et dates, jamais le texte", async () => {
+        const h = await import("./wa-history");
+        const now = Date.now();
+        await h.enableChat(d, G, "212600000000", now - 1000);
+        await h.recordHistory(d, { id: "a", chat: G, phone: "212611111111", name: "A", text: "secret un", ts: now - 500 }, now);
+        await h.recordHistory(d, { id: "b", chat: G, phone: "212611111111", name: "A", text: "secret deux", ts: now - 400 }, now);
+        const res = (await call("GET"))!;
+        const raw = await res.clone().text();
+        const body: any = await res.json();
+        expect(body.history).toEqual([{ chat_jid: G, enabled_at: now - 1000, count: 2, oldest: now - 500 }]);
+        expect(raw).not.toContain("secret");
+    });
+
+    it("GET: table wa_chat_history absente => 200 avec history []", async () => {
+        await d.prepare("DROP TABLE wa_chat_history").run();
+        const res = (await call("GET"))!;
+        expect(res.status).toBe(200);
+        expect(((await res.json()) as any).history).toEqual([]);
+    });
+});

@@ -5,6 +5,7 @@ import { defaultAuth, isAdmin, type Auth } from "./admin-auth";
 import { normalizePhone } from "./wa-core";
 import * as store from "./wa-store";
 import { listActions } from "./jarvis-actions";
+import { historySummary } from "./wa-history";
 
 
 const isStr = (v: unknown): v is string => typeof v === "string";
@@ -27,6 +28,9 @@ export async function handleWaAdminRequest(request: Request, env: Env, cors: Rec
             actions = (await listActions(db)).map(({ id, kind, summary, status, author_phone, author_level, created_at, expires_at, executed_at }) =>
                 ({ id, kind, summary, status, author_phone, author_level, created_at, expires_at, executed_at }));
         } catch (e) { console.error("wa-admin: journal des actions indisponible", e); }
+        // D1 sans wa-history.sql : pas d'historique, la page reste utilisable. Comptes et dates uniquement.
+        let history: Awaited<ReturnType<typeof historySummary>> = [];
+        try { history = await historySummary(db); } catch (e) { console.error("wa-admin: historique indisponible", e); }
         const st = await store.getState(db);
         return json({
             state: { status: st.status, qr: st.qr, phone: st.phone, groups: st.groups, pausedUntil: st.paused_until },
@@ -34,6 +38,7 @@ export async function handleWaAdminRequest(request: Request, env: Env, cors: Rec
             members: await store.listMembers(db),
             sentToday: await store.sentLast24h(db, now),
             actions,
+            history,
         });
     }
     if (request.method !== "POST") return json({ error: "method not allowed" }, 405);

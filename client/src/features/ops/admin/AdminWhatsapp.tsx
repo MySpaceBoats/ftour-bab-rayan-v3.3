@@ -23,6 +23,7 @@ type WaData = {
     members: { phone: string; name: string; level: Level }[];
     sentToday: number;
     actions: JarvisAction[];
+    history?: { chat_jid: string; enabled_at: number; count: number; oldest: number | null }[];
 };
 export type ActionStatus = "pending" | "done" | "cancelled" | "expired" | "failed";
 export type JarvisAction = {
@@ -239,6 +240,26 @@ export default function AdminWhatsapp() {
                                     </tr>
                                 ))}
                                 {data && !data.actions?.length && <tr><td colSpan={4} className="py-2 text-muted-foreground">Aucune action pour le moment</td></tr>}
+                            </tbody>
+                        </table>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader><CardTitle>Historique</CardTitle></CardHeader>
+                    <CardContent>
+                        <table className="w-full text-sm">
+                            <thead><tr className="text-left text-muted-foreground"><th className="py-1">Conversation</th><th>Messages</th><th>Activée le</th><th>Plus ancien</th></tr></thead>
+                            <tbody>
+                                {data?.history?.map(h => (
+                                    <tr key={h.chat_jid} className="border-t">
+                                        <td className="py-1">{data.state.groups.find(g => g.jid === h.chat_jid)?.name ?? h.chat_jid}</td>
+                                        <td>{h.count}</td>
+                                        <td>{fmtDateTime(h.enabled_at)}</td>
+                                        <td>{h.oldest ? fmtDateTime(h.oldest) : "—"}</td>
+                                    </tr>
+                                ))}
+                                {data && !data.history?.length && <tr><td colSpan={4} className="py-2 text-muted-foreground">Aucune conversation activée (commande <code>#mrjar historique on</code> dans WhatsApp)</td></tr>}
                             </tbody>
                         </table>
                     </CardContent>
