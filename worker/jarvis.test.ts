@@ -323,3 +323,27 @@ describe("tâches planifiées et veille", () => {
         expect(await runScheduled(ENV, db, NOW + 7 * 60_000)).toBe(0); // prochaine échéance repoussée
     });
 });
+
+describe("budget en dollars par commande", () => {
+    const withCost = (message: object, cost: number) => new Response(JSON.stringify({ choices: [{ message }], usage: { cost } }), { status: 200 });
+    const call = { id: "c", function: { name: "notes_list", arguments: "{}" } };
+    it("dépassé : dernier appel sans outils, réponse partielle signalée", async () => {
+        fetchMock
+            .mockResolvedValueOnce(withCost({ content: "", tool_calls: [call] }, 0.6))
+            .mockResolvedValueOnce(withCost({ content: "", tool_calls: [call] }, 0.6))
+            .mockResolvedValueOnce(withCost({ content: "Résultat partiel." }, 0.1));
+        const out = await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar long", context: [] }, NOW);
+        expect(out).toContain("Résultat partiel.");
+        expect(out).toContain("Budget de 1 $ atteint");
+        const b = bodies(fetchMock);
+        expect(b).toHaveLength(3);
+        expect(b[2].tools).toBeUndefined();
+        expect(b[0].usage).toEqual({ include: true });
+    });
+    it("0 = illimité, JARVIS_BUDGET_USD réglable", async () => {
+        fetchMock.mockResolvedValueOnce(withCost({ content: "", tool_calls: [call] }, 50)).mockResolvedValueOnce(withCost({ content: "Fini." }, 50));
+        expect(await answerCommand({ ...ENV, JARVIS_BUDGET_USD: "0" }, fakeWaDb(), { actor, text: "#mrjar a", context: [] }, NOW)).toBe("Fini.");
+        fetchMock.mockResolvedValueOnce(withCost({ content: "Court." }, 0.01));
+        expect(await answerCommand({ ...ENV, JARVIS_BUDGET_USD: "0.05" }, fakeWaDb(), { actor, text: "#mrjar b", context: [] }, NOW)).toBe("Court.");
+    });
+});

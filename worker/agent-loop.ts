@@ -43,7 +43,10 @@ function parseDsml(s: string): { name: string; args: Record<string, any> }[] | n
 }
 
 /** Reprise sur plusieurs messages : passé le délai, la boucle s'arrête entre deux étapes et rend son état (messages, étape) au lieu de répondre. */
-export type AgentState = { deadline: number; msgs?: Msg[]; step?: number; pending?: boolean };
+export type AgentState = { deadline: number; msgs?: Msg[]; step?: number; pending?: boolean; budget?: number; spent?: number; budgetHit?: boolean };
+
+/** Coût d'un appel en dollars : « usage.cost » d'OpenRouter, sinon estimation au tarif Sonnet (2 $ / 10 $ par million de tokens). */
+const costOf = (u: any): number => (typeof u?.cost === "number" ? u.cost : ((u?.prompt_tokens ?? 0) * 2 + (u?.completion_tokens ?? 0) * 10) / 1e6);
 
 /** Boucle d'agent : étapes non streamées avec outils, la dernière sans outils. null si aucun modèle ne gère les outils dès la 1re étape. */
 export async function runAgent(ps: Provider[], system: string, history: Msg[], toolset: Tool[], maxSteps = 12, st?: AgentState): Promise<string | null> {
@@ -52,8 +55,13 @@ export async function runAgent(ps: Provider[], system: string, history: Msg[], t
   let retried = false;
   for (let i = st?.step ?? 0; i <= maxSteps; i++) {
     if (st && i < maxSteps && Date.now() > st.deadline) { st.msgs = msgs; st.step = i; st.pending = true; return ""; }
-    const last = i === maxSteps, res = await call(ps, { messages: msgs, max_tokens: 2500, ...(last ? {} : { tools: spec, tool_choice: "auto" }) }, 20000);
-    const m = "r" in res ? ((await res.r.json().catch(() => null)) as any)?.choices?.[0]?.message : null;
+    // Budget en dollars (cumulé sur toutes les tranches) : une fois dépassé, un dernier appel SANS outils conclut avec ce qui est déjà trouvé.
+    const over = !!st?.budget && (st.spent ?? 0) >= st.budget;
+    if (over && !st!.budgetHit) { st!.budgetHit = true; msgs.push({ role: "user", content: "Budget de calcul atteint : conclus maintenant avec ce que tu as déjà trouvé, sans nouvel outil, et dis clairement ce qui reste à vérifier." }); }
+    const last = i === maxSteps || over, res = await call(ps, { messages: msgs, max_tokens: 2500, usage: { include: true }, ...(last ? {} : { tools: spec, tool_choice: "auto" }) }, 20000);
+    const j = "r" in res ? ((await res.r.json().catch(() => null)) as any) : null;
+    if (st) st.spent = (st.spent ?? 0) + costOf(j?.usage);
+    const m = j?.choices?.[0]?.message;
     if (!m) return i === 0 ? null : "Je n'ai pas pu terminer : aucun modèle n'a répondu à temps.";
     let calls = m.tool_calls ?? [];
     if (!calls.length && typeof m.content === "string" && hasToolMarkup(m.content)) {
