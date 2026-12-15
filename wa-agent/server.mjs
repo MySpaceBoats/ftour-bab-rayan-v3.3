@@ -145,7 +145,8 @@ async function connect() {
     for (const m of messages) {
       const h = historyEntry({ type, m, ownJid, sent, disabledChats });
       if (h) { try { await call('/history', 'POST', h); } catch (e) { console.error('history :', e.message); } } // perte acceptée, pas de file
-      const au = audioEntry({ type, m, ownJid, sent, disabledChats });
+      let au = null;
+      try { au = audioEntry({ type, m, ownJid, sent, disabledChats }); } catch (e) { console.error('audio :', e.message); } // isolé : jamais d'impact sur le traitement texte
       if (au) {
         if (audioQueue.length >= 20) console.error('audio : file pleine, vocal ignoré');
         else { audioQueue.push({ m, entry: au, update: sock.updateMediaMessage }); drainAudio(); }
