@@ -10,7 +10,7 @@ import pino from 'pino';
 import QRCode from 'qrcode';
 import { authSnapshot } from './auth-hash.mjs';
 import { deliverBatch } from './deliver.mjs';
-import { AUDIO_MAX_BYTES, audioEntry, classifyMessage, createSentMemory, historyEntry, historySyncEntries, normalizeOwnJid, pushContext, sendRecorded, takeContext } from './context.mjs';
+import { AUDIO_MAX_BYTES, audioEntry, classifyMessage, contactEntries, createSentMemory, historyEntry, historySyncEntries, normalizeOwnJid, pushContext, sendRecorded, takeContext } from './context.mjs';
 
 const { API, SECRET } = process.env;
 const AUTH = '/tmp/wa-auth';
@@ -80,6 +80,38 @@ async function drainHistory() {
   } finally { draining = false; }
 }
 
+// Annuaire : file mémoire bornée (perte + log au-delà), lots de 200 postés séquentiellement. Jamais d'exception vers l'appelant.
+const contactQueue = [];
+let contactDraining = false;
+const CONTACT_QUEUE_MAX = 5000, CONTACT_BATCH = 200;
+async function drainContacts() {
+  if (contactDraining) return;
+  contactDraining = true;
+  try {
+    while (contactQueue.length) {
+      const batch = contactQueue.splice(0, CONTACT_BATCH);
+      try { await call('/contacts', 'POST', { contacts: batch }); } catch (e) { console.error('contacts :', e.message); }
+      await wait(50);
+    }
+  } finally { contactDraining = false; }
+}
+function enqueueContacts(list) {
+  try {
+    for (const c of contactEntries(list)) {
+      if (contactQueue.length >= CONTACT_QUEUE_MAX) { console.error('contacts : file pleine, contact ignoré'); break; }
+      contactQueue.push(c);
+    }
+    drainContacts().catch((e) => console.error('contacts :', e.message));
+  } catch (e) { console.error('contacts :', e.message); }
+}
+// Groupes déjà récupérés par le gestionnaire de connexion (state.groups) : on attend qu'ils soient posés, sans refaire d'appel WhatsApp.
+async function collectGroups() {
+  try {
+    for (let i = 0; i < 60 && !(state.status === 'connected' && state.groups); i++) await wait(500);
+    enqueueContacts((state.groups ?? []).map((g) => ({ id: g.jid, subject: g.name })));
+  } catch (e) { console.error('contacts groupes :', e.message); }
+}
+
 // ---- Session ----
 async function restoreAuth() {
   rmSync(AUTH, { recursive: true, force: true });
@@ -140,6 +172,11 @@ async function connect() {
     for (const h of entries) historyQueue.push(h);
     drainHistory();
   });
+  // Annuaire (écouteurs isolés, ne touchent ni connexion ni messages) : toute erreur est journalisée.
+  sock.ev.on('contacts.upsert', (list) => { try { enqueueContacts(list); } catch (e) { console.error('contacts.upsert :', e.message); } });
+  sock.ev.on('contacts.update', (list) => { try { enqueueContacts(list); } catch (e) { console.error('contacts.update :', e.message); } });
+  sock.ev.on('messaging-history.set', ({ contacts }) => { try { if (contacts?.length) enqueueContacts(contacts); } catch (e) { console.error('contacts historique :', e.message); } });
+  sock.ev.on('connection.update', (u) => { try { if (u.connection === 'open') collectGroups(); } catch (e) { console.error('contacts groupes :', e.message); } });
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     const ownJid = normalizeOwnJid(sock.user?.id);
     for (const m of messages) {

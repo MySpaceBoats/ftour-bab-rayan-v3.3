@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasTag, pushContext, takeContext } from './context.mjs';
+import { hasTag, pushContext, takeContext, contactEntries } from './context.mjs';
 
 test('12 untagged then tagged: last 10 untagged, without the tagged one', () => {
   const b = new Map();
@@ -284,4 +284,25 @@ test('audioEntry: Jarvis own send (fromMe + sent.hasId) -> null; fromMe without 
 });
 test('audioEntry: text message -> null', () => {
   assert.equal(audioEntry({ type: 'notify', ownJid: OWN, sent: createSentMemory(), disabledChats: HC, m: msg() }), null);
+});
+
+test('contactEntries: contact, @lid, groupe', () => {
+  const r = contactEntries([
+    { id: '212600000001@s.whatsapp.net', name: 'Ali', notify: 'x' },
+    { id: '999@lid', verifiedName: 'Biz', phoneNumber: '212600000002@s.whatsapp.net' },
+    { id: '888@lid', notify: 'Push', phoneNumber: '+212 600-000003' },
+    { id: '123-456@g.us', subject: 'Équipe' },
+  ]);
+  assert.deepEqual(r, [
+    { jid: '212600000001@s.whatsapp.net', name: 'Ali', phone: '212600000001', kind: 'contact' },
+    { jid: '999@lid', name: 'Biz', phone: '212600000002', kind: 'contact' },
+    { jid: '888@lid', name: 'Push', phone: '212600000003', kind: 'contact' },
+    { jid: '123-456@g.us', name: 'Équipe', phone: '', kind: 'group' },
+  ]);
+});
+test('contactEntries: exclusions et troncature', () => {
+  assert.deepEqual(contactEntries([{ id: 'status@broadcast', name: 'S' }, { name: 'sans jid' }, null, {}]), []);
+  assert.deepEqual(contactEntries(undefined), []);
+  assert.equal(contactEntries([{ id: '1@s.whatsapp.net', name: 'a'.repeat(300) }])[0].name.length, 120);
+  assert.equal(contactEntries([{ id: '1@s.whatsapp.net:5@s.whatsapp.net' }])[0].name, '');
 });

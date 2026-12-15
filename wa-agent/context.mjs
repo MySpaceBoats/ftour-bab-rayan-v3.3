@@ -143,3 +143,18 @@ export function historySyncEntries({ messages, ownJid, sent, disabledChats }) {
   }
   return out;
 }
+
+// Contacts/groupes Baileys -> {jid, name, phone, kind} pour l'annuaire du Worker. Ignore status@broadcast et les entrées sans jid.
+const digits = (s) => String(s ?? '').split('@')[0].split(':')[0].replace(/\D/g, '');
+export function contactEntries(list) {
+  const out = [];
+  for (const c of Array.isArray(list) ? list : []) {
+    const jid = typeof c?.id === 'string' ? c.id : '';
+    if (!jid || jid === 'status@broadcast') continue;
+    const group = jid.endsWith('@g.us');
+    const name = String((group ? c.subject || c.name : c.name || c.verifiedName || c.notify) ?? '').slice(0, 120);
+    const phone = group ? '' : digits(jid.endsWith('@s.whatsapp.net') ? jid : c.phoneNumber);
+    out.push({ jid, name, phone, kind: group ? 'group' : 'contact' });
+  }
+  return out;
+}
