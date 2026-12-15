@@ -48,7 +48,7 @@ export async function runAgent(ps: Provider[], system: string, history: Msg[], t
   const msgs: Msg[] = [{ role: "system", content: system }, ...history];
   let retried = false;
   for (let i = 0; i <= maxSteps; i++) {
-    const last = i === maxSteps, res = await call(ps, { messages: msgs, max_tokens: 2500, ...(last ? {} : { tools: spec, tool_choice: "auto" }) }, 45000);
+    const last = i === maxSteps, res = await call(ps, { messages: msgs, max_tokens: 2500, ...(last ? {} : { tools: spec, tool_choice: "auto" }) }, 20000);
     const m = "r" in res ? ((await res.r.json().catch(() => null)) as any)?.choices?.[0]?.message : null;
     if (!m) return i === 0 ? null : "Je n'ai pas pu terminer : aucun modèle n'a répondu à temps.";
     let calls = m.tool_calls ?? [];

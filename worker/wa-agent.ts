@@ -19,6 +19,8 @@ export type AnswerFn = (a: { actor: Actor; text: string; context: string[]; chat
 type WaitUntil = (p: Promise<unknown>) => void;
 
 type ExecEnv = GhEnv & { DB: D1Like };
+export const ANSWER_DEADLINE_MS = 24_000;
+const SLOW = "Je mets trop de temps à répondre (modèle lent). Réessaie dans un instant, avec une demande plus courte ou plus précise.";
 const clip = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 200);
 
 /** Confirmation déterministe (sans modèle) : claim, exécution, puis seulement ensuite le message « Fait ». */
@@ -143,7 +145,13 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
                 await store.enqueue(db, m.group, text, now);
                 return;
             }
-            const reply = await (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context), chat: m.group });
+            // Cloudflare coupe une tâche de fond ~30 s après la réponse HTTP : sans garde-fou, un modèle lent => aucune réponse, même pas d'échec.
+            const t0 = Date.now();
+            const reply = await Promise.race([
+                (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context), chat: m.group }),
+                new Promise<string>(r => setTimeout(() => r(SLOW), ANSWER_DEADLINE_MS)),
+            ]);
+            console.log(`jarvis: réponse en ${Date.now() - t0} ms${reply === SLOW ? " (délai dépassé)" : ""}`);
             if (reply) await store.enqueue(db, m.group, neutralizeTag(reply), now);
         } catch {
             try { await store.enqueue(db, m.group, FAILURE, now); } catch { /* never throw out of waitUntil */ }
