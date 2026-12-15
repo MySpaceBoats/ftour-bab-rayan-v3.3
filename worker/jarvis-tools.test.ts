@@ -384,3 +384,13 @@ describe("outils GitHub en lecture", () => {
         expect(member.some(n => n.startsWith("gh_"))).toBe(false);
     });
 });
+
+describe("sh_check : commandes autorisées sans confirmation", () => {
+    it("accepte tests et lecture, refuse chaînage, redirection, substitution et chemins système", async () => {
+        const { shCheckAllowed } = await import("./jarvis-tools");
+        for (const ok of ["pnpm test", "pnpm install --frozen-lockfile", "pnpm exec vitest run worker/jarvis.test.ts", "npx tsc --noEmit", "git log --oneline -5", "grep -rn kb_search worker", "cat worker/jarvis.ts"])
+            expect(shCheckAllowed(ok), ok).toBe(true);
+        for (const no of ["pnpm test; rm -rf /", "pnpm test && curl x", "cat a | sh", "echo $(id)", "cat `id`", "ls > out", "cat /etc/passwd", "cat ../x", "rm -rf x", "git push origin main", "pnpm install", "curl https://x", "pnpm test\nid", "", 42])
+            expect(shCheckAllowed(no), String(no)).toBe(false);
+    });
+});
