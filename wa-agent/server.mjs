@@ -112,7 +112,7 @@ async function connect() {
         log('déconnecté depuis le téléphone : arrêt (re-jumelage via reset admin)');
         process.exit(0);
       }
-      await pushState({ status: 'reconnecting', qr: null });
+      await pushState({ status: `reconnecting (${code ?? '?'}: ${String(u.lastDisconnect?.error?.message ?? '').slice(0, 60)})`, qr: null }); // ponytail: code visible dans wa_state, pas d'accès aux logs du conteneur
       setTimeout(() => connect().catch((e) => console.error('reconnexion :', e.message)), 3000);
     }
   });
