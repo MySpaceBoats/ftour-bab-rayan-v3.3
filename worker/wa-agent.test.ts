@@ -108,15 +108,15 @@ describe("handleWaAgentRequest", () => {
         expect(await r.json()).toEqual({ result: "replied" });
     });
 
-    it("bounds /inbox context to 10 strings of 500 chars", async () => {
+    it("bounds /inbox context to 30 strings of 1500 chars", async () => {
         const answer = vi.fn(async () => "ok");
-        const ctx: unknown[] = Array.from({ length: 100 }, (_, i) => (i % 5 === 0 ? i : `m${i}-` + "y".repeat(i === 99 ? 900 : 10)));
+        const ctx: unknown[] = Array.from({ length: 100 }, (_, i) => (i % 5 === 0 ? i : `m${i}-` + "y".repeat(i === 99 ? 2000 : 10)));
         await handleWaAgentRequest(req("/inbox", "POST", { id: "c1", group: G, from: OK, text: "#mrjar hi", context: ctx }), env(), {}, undefined, answer);
         const got = (answer.mock.calls[0] as any)[0].context as string[];
-        const expected = ctx.filter((x): x is string => typeof x === "string").slice(-10).map(x => x.slice(0, 500));
+        const expected = ctx.filter((x): x is string => typeof x === "string").slice(-30).map(x => x.slice(0, 1500));
         expect(got).toEqual(expected);
-        expect(got.length).toBe(10);
-        expect(got.some(x => x.length === 500)).toBe(true);
+        expect(got.length).toBe(30);
+        expect(got.some(x => x.length === 1500)).toBe(true);
     });
 
     it("ignores a non-array context without error", async () => {

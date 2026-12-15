@@ -153,32 +153,32 @@ describe("answerCommand", () => {
         expect(tool.content).toContain('"total_mad":');
         expect(tool.content).not.toContain("[object Object]");
     });
-    it("borne les entrées : 10 lignes de contexte, 500 caractères, commande 2000", async () => {
+    it("borne les entrées : 30 lignes de contexte, 1500 caractères, commande 2000", async () => {
         fetchMock.mockResolvedValue(reply({ content: "ok" }));
-        await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar " + "z".repeat(5000), context: Array.from({ length: 15 }, (_, i) => `${i}` + "c".repeat(900)) }, NOW);
+        await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar " + "z".repeat(5000), context: Array.from({ length: 40 }, (_, i) => `${i}` + "c".repeat(2000)) }, NOW);
         const m = bodies(fetchMock)[0].messages;
         const lines = m[1].content.split("\n").slice(1);
-        expect(lines).toHaveLength(10);
-        expect(lines.every((l: string) => l.length <= 500)).toBe(true);
+        expect(lines).toHaveLength(30);
+        expect(lines.every((l: string) => l.length <= 1500)).toBe(true);
         expect(m[2].content.length).toBe(2000);
     });
-    it("plafonne à 8 appels d'outils par commande, compteur par commande", async () => {
+    it("plafonne à 16 appels d'outils par commande, compteur par commande", async () => {
         const db = fakeWaDb();
-        const calls = Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, function: { name: "note_add", arguments: JSON.stringify({ text: "n" + i }) } }));
+        const calls = Array.from({ length: 20 }, (_, i) => ({ id: `c${i}`, function: { name: "note_add", arguments: JSON.stringify({ text: "n" + i }) } }));
         fetchMock
             .mockResolvedValueOnce(reply({ content: "", tool_calls: calls }))
             .mockResolvedValueOnce(reply({ content: "Fini." }));
         expect(await answerCommand(ENV, db, { actor, text: "#mrjar notes", context: [] }, NOW)).toBe("Fini.");
         const count = async () => ((await db.prepare("SELECT COUNT(*) AS n FROM pm_notes").first()) as any).n;
-        expect(await count()).toBe(8);
+        expect(await count()).toBe(16);
         const toolMsgs = bodies(fetchMock)[1].messages.filter((m: any) => m.role === "tool");
-        expect(toolMsgs).toHaveLength(12);
-        expect(toolMsgs.filter((m: any) => m.content.includes("Limite de 8 appels d'outils atteinte pour cette commande."))).toHaveLength(4);
+        expect(toolMsgs).toHaveLength(20);
+        expect(toolMsgs.filter((m: any) => m.content.includes("Limite de 16 appels d'outils atteinte pour cette commande."))).toHaveLength(4);
         fetchMock
             .mockResolvedValueOnce(reply({ content: "", tool_calls: [calls[0]] }))
             .mockResolvedValueOnce(reply({ content: "Ok." }));
         await answerCommand(ENV, db, { actor, text: "#mrjar encore", context: [] }, NOW);
-        expect(await count()).toBe(9);
+        expect(await count()).toBe(17);
     });
     it("taint : après history_*, les écritures sont refusées ; lectures et note seule OK", async () => {
         const hr = { id: "h", function: { name: "history_recent", arguments: "{}" } };

@@ -2,7 +2,7 @@
 export const TAG = /(^|\s)(?:#mrjar|hey\s+jarvis)(?!\w)[,:]?/i; // identique à worker/wa-core.ts
 export const hasTag = (text) => TAG.test(text);
 
-const MAX_TEXTS = 10, MAX_CHARS = 500, MAX_GROUPS = 20;
+const MAX_TEXTS = 30, MAX_CHARS = 1500, MAX_GROUPS = 20;
 
 export function pushContext(buffers, group, text) {
   const buf = buffers.get(group) ?? [];

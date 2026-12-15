@@ -67,7 +67,7 @@ const FAILURE = "Je n'ai pas pu traiter cette demande.";
 
 function boundContext(v: unknown): string[] {
     if (!Array.isArray(v)) return [];
-    return v.filter((x): x is string => typeof x === "string").slice(-10).map(x => x.slice(0, 500));
+    return v.filter((x): x is string => typeof x === "string").slice(-30).map(x => x.slice(0, 1500));
 }
 
 // Les textes générés par le modèle ne doivent jamais pouvoir servir de commande : le tag n'y survit pas (seuls les textes serveur le portent).

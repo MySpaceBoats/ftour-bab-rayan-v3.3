@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hasTag, pushContext, takeContext, contactEntries, senderContacts, groupContacts, chatContacts } from './context.mjs';
 
-test('12 untagged then tagged: last 10 untagged, without the tagged one', () => {
+test('35 untagged then tagged: last 30 untagged, without the tagged one', () => {
   const b = new Map();
-  for (let i = 1; i <= 12; i++) pushContext(b, 'g', `m${i}`);
+  for (let i = 1; i <= 35; i++) pushContext(b, 'g', `m${i}`);
   const ctx = takeContext(b, 'g');
-  assert.deepEqual(ctx, ['m3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'm10', 'm11', 'm12']);
+  assert.deepEqual(ctx, Array.from({ length: 30 }, (_, i) => `m${i + 6}`));
   assert.ok(!ctx.includes('#mrjar go'));
 });
 test('groups are isolated', () => {
@@ -16,10 +16,10 @@ test('groups are isolated', () => {
   assert.deepEqual(takeContext(b, 'b'), ['y']);
   assert.deepEqual(takeContext(b, 'none'), []);
 });
-test('2000-char text truncated to 500', () => {
+test('2000-char text truncated to 1500', () => {
   const b = new Map();
   pushContext(b, 'g', 'x'.repeat(2000));
-  assert.equal(takeContext(b, 'g')[0].length, 500);
+  assert.equal(takeContext(b, 'g')[0].length, 1500);
 });
 test('takeContext returns a copy', () => {
   const b = new Map();

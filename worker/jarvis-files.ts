@@ -60,4 +60,14 @@ export async function deleteFile(env: { JARVIS_FILES?: unknown }, db: D1Like, id
     return `Fichier #${id} « ${f.name} » supprimé`;
 }
 
+/** Contexte persistant de Jarvis (comme un CLAUDE.md) : dernier fichier « CONTEXT.md » du stockage, relu à chaque demande. Jamais bloquant. */
+export async function loadContext(env: { JARVIS_FILES?: unknown }, db: D1Like): Promise<string> {
+    try {
+        await ensureFiles(db);
+        const f = await db.prepare("SELECT key FROM jv_file WHERE name='CONTEXT.md' ORDER BY id DESC LIMIT 1").first<{ key: string }>();
+        const o = f && env.JARVIS_FILES ? await R2(env).get(f.key) : null;
+        return o ? (await new Response(o.body).text()).slice(0, 8000) : "";
+    } catch { return ""; }
+}
+
 export const fileName = async (db: D1Like, id: number): Promise<string | null> => { await ensureFiles(db); return (await db.prepare("SELECT name FROM jv_file WHERE id=?").bind(id).first<{ name: string }>())?.name ?? null; };
