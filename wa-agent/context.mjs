@@ -132,6 +132,32 @@ export function audioEntry({ type, m, ownJid, sent, disabledChats }) {
   return { id, chat, from, name: String(m.pushName ?? '').slice(0, 80), ts: toMillis(m.messageTimestamp) ?? Date.now(), fromMe: !!m.key.fromMe, seconds };
 }
 
+// Fichiers (documents et images) : mêmes règles que audioEntry ; plafond 10 Mo. Le Worker décide du rangement (membre, légende en groupe).
+export const FILE_MAX_BYTES = 10_000_000;
+export function fileEntry({ type, m, ownJid, sent, disabledChats }) {
+  if (type !== 'notify') return null;
+  const msg = m?.message?.documentWithCaptionMessage?.message ?? m?.message;
+  const d = msg?.documentMessage, im = msg?.imageMessage, a = d ?? im;
+  const chat = m?.key?.remoteJid ?? '';
+  const id = m?.key?.id;
+  if (!a || !id || disabledChats.has(chat)) return null;
+  const isGroup = chat.endsWith('@g.us');
+  const peer = isGroup ? '' : peerOf(m);
+  if (!isGroup && !peer) return null;
+  if (a.fileLength != null && !(num(a.fileLength) <= FILE_MAX_BYTES)) return null;
+  let from;
+  if (m.key.fromMe) {
+    if (!ownJid || sent.hasId(id)) return null;
+    from = ownJid;
+  } else if (isGroup) {
+    const alt = String(m.key.participantAlt ?? '');
+    from = alt.endsWith('@s.whatsapp.net') ? alt : m.key.participant ?? '';
+  } else from = peer;
+  const mime = String(a.mimetype ?? 'application/octet-stream').slice(0, 100);
+  const filename = String(d?.fileName ?? `image-${id.slice(0, 8)}.${mime.split('/')[1]?.split(';')[0] || 'jpg'}`).slice(0, 100);
+  return { id, chat, from, name: String(m.pushName ?? '').slice(0, 80), ts: toMillis(m.messageTimestamp) ?? Date.now(), fromMe: !!m.key.fromMe, filename, mime, caption: String(a.caption ?? '').slice(0, 500) };
+}
+
 // messageTimestamp Baileys (secondes : number, string ou Long) -> ms ; null si absent/invalide.
 export function toMillis(t) {
   const secs = typeof t?.toNumber === 'function' ? t.toNumber() : Number(t);

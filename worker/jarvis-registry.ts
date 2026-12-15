@@ -4,6 +4,8 @@ import { activeEdition } from "./editions-d1";
 import { knownJid } from "./wa-contacts";
 import { enqueue } from "./wa-store";
 import { READ_DENY, WRITE_DENY, dispatchWorkflow, tools, type GhEnv } from "./superassistant-tools";
+import { exportVault } from "./vault-export";
+import { deleteFile, fileName } from "./jarvis-files";
 import { MAIL_ADDR, MAIL_EXCLUDED, mailCall } from "./jarvis-mail";
 import { cfDnsAdd, cfDnsDelete, cfDnsUpdate, cfEmailRoutingSet, cfPurge, cfRollback, emailRetry, emailSend, isResendId, isVersionId, DNS_TYPES, EMAIL, WORKER, ZONE, ZONE_RE, type DnsRec, type ExtEnv } from "./jarvis-ext";
 
@@ -347,6 +349,24 @@ ACTIONS.mail_move = {
         return { ok: true, payload: { box, uid: o.uid, folder, to: o.to }, summary: `Déplacer le message ${o.uid} de ${box} (${safeTxt(folder)}) vers « ${safeTxt(o.to)} » (rien n'est supprimé définitivement)` };
     },
     run: async (env, p) => { const j = await mailCall(env, "move", p); return `Message ${j.moved} déplacé vers « ${j.to} »`; },
+};
+
+ACTIONS.file_delete = {
+    minLevel: "admin",
+    async validate(payload, db) {
+        const o = obj(payload);
+        if (!o || !posInt(o.id)) return bad("id : numéro de fichier (voir files_list)");
+        const n = await fileName(db, o.id);
+        if (!n) return bad("fichier introuvable");
+        return { ok: true, payload: { id: o.id }, summary: `Supprimer définitivement le fichier #${o.id} « ${safeTxt(n)} » de l'espace de stockage` };
+    },
+    run: (env, p) => deleteFile(env, env.DB, Number(p.id)),
+};
+
+ACTIONS.vault_export = {
+    minLevel: "admin",
+    validate: () => ({ ok: true, payload: {}, summary: "Exporter maintenant la mémoire de Jarvis (notes, tâches, événements, rappels, dépôts, fichiers, historique WhatsApp hors opt-out) vers le coffre Obsidian du dépôt GitHub privé jarvis-memory" }),
+    run: async env => `Export du coffre : ${await exportVault(env, env.DB, Date.now())}`,
 };
 
 export async function validateAction(kind: string, payload: unknown, level: "member" | "admin", db: D1Like): Promise<Valid> {

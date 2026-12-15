@@ -3,6 +3,7 @@
  * Handles all /api/* requests using tRPC Fetch adapter
  */
 import { kbTick } from './repo-kb';
+import { exportVault } from './vault-export';
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { appRouter } from './routers';
 import { createWorkerContext } from './context';
@@ -55,6 +56,8 @@ export interface Env {
   /** Public origin of this Worker for /media URLs (default: its workers.dev URL, see media-r2.ts). */
   MEDIA_BASE_URL?: string;
   GALLERY_MEDIA?: R2Like;
+  /** Espace de stockage de Jarvis (fichiers reçus sur WhatsApp, notes, exports). */
+  JARVIS_FILES?: R2Like;
   /** WhatsApp (Jarvis): bearer secret of the agent, AES key (base64) for the sealed session, daily send cap. */
   WA_AGENT_SECRET?: string;
   MAIL_PASSWORDS?: string;
@@ -183,6 +186,11 @@ export default {
         if (env.DB) await aiD1.purge(env.DB, Date.now());
       } catch (e) {
         console.error('[cron] ai purge failed', e);
+      }
+      try {
+        if (env.DB) console.log('[cron] jarvis vault:', await exportVault(env, env.DB, Date.now()));
+      } catch (e) {
+        console.error('[cron] jarvis vault export failed', e);
       }
       try {
         if (env.DB) await purgeInbox(env.DB, Date.now());

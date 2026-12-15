@@ -7,12 +7,13 @@ import type { GhEnv } from "./superassistant-tools";
 import { chatStatus, disableChat, enableChat, disabledChats, parseHistoryCommand, recordHistory } from "./wa-history";
 import { ACTIONS } from "./jarvis-registry";
 import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, SPOKEN, base64Bytes, spokenTrigger, transcribe } from "./wa-audio";
+import { MAX_FILE, cleanName, saveFile } from "./jarvis-files";
 import { takeResync, upsertContacts } from "./wa-contacts";
 import { cancelAction, claimForExecution, finishAction, pendingFor } from "./jarvis-actions";
 
 const dayMonth = (ms: number) => new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Casablanca", day: "2-digit", month: "2-digit" }).format(new Date(ms));
 
-export type WaEnv = { DB?: D1Like; WA_AGENT_SECRET?: string; WA_SESSION_KEY?: string; WA_DAILY_MAX?: string; AI?: { run(model: string, input: unknown): Promise<unknown> } } & JarvisEnv;
+export type WaEnv = { DB?: D1Like; WA_AGENT_SECRET?: string; WA_SESSION_KEY?: string; WA_DAILY_MAX?: string; AI?: { run(model: string, input: unknown): Promise<unknown> }; JARVIS_FILES?: unknown } & JarvisEnv;
 type Inbound = { id: string; group: string; from: string; text: string; context?: string[]; self?: boolean };
 export type AnswerFn = (a: { actor: Actor; text: string; context: string[]; chat: string }) => Promise<string>;
 type WaitUntil = (p: Promise<unknown>) => void;
@@ -238,6 +239,26 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
                 await handleInbound(db, { id: body.id, group: body.chat, from, text: "#mrjar " + (isCmd ? cmd : t), context: [] }, now, answer, waitUntil, { ...env, DB: db });
             }
             return json({ result: stored ? "stored" : "ignored", triggered });
+        }
+        if (route === "/file" && request.method === "POST") {
+            // Fichier reçu sur WhatsApp : rangé dans l'espace de stockage si l'expéditeur est membre (messages privés) ou si la légende réveille Jarvis (groupes).
+            if (![body.id, body.chat, body.data].every(str)) return json({ error: "Champs invalides" }, 400);
+            const ignored = () => json({ result: "ignored", stored: false });
+            if (!env.JARVIS_FILES || base64Bytes(body.data) > MAX_FILE) return ignored();
+            const caption = str(body.caption) ? body.caption.slice(0, 500) : "";
+            const linePhone = await store.getLinePhone(db);
+            const from = str(body.from) && body.from ? body.from : body.fromMe === true && linePhone ? linePhone + "@s.whatsapp.net" : "";
+            const phone = phoneFromJid(from);
+            const member = phone ? await store.memberByPhone(db, phone) : null;
+            if (!member || (body.chat.endsWith("@g.us") && !hasTag(caption) && !spokenTrigger(caption))) return ignored();
+            let saved;
+            try {
+                saved = await saveFile({ JARVIS_FILES: env.JARVIS_FILES }, db, { name: cleanName(body.filename), bytes: Uint8Array.from(atob(body.data), c => c.charCodeAt(0)), mime: str(body.mime) ? body.mime : undefined, owner: member.phone, chat: body.chat, source: "whatsapp", note: caption || undefined }, now);
+            } catch { return ignored(); }
+            const answer: AnswerFn = answerOverride ?? (a => answerCommand(env, db, a, now));
+            const instr = stripTag(caption).trim();
+            await handleInbound(db, { id: body.id, group: body.chat, from, text: `#mrjar J'ai envoyé le fichier « ${saved.name} » (n°${saved.id}, ${Math.ceil(saved.size / 1000)} Ko), rangé dans ton espace de stockage.${instr ? " Ma consigne : " + instr : " Accuse réception en une phrase."}`, context: [] }, now, answer, waitUntil, { ...env, DB: db });
+            return json({ result: "stored", stored: true, id: saved.id });
         }
         if (route === "/contacts" && request.method === "POST") {
             if (!Array.isArray(body.contacts)) return json({ error: "contacts requis" }, 400);

@@ -11,7 +11,7 @@ import QRCode from 'qrcode';
 import { authSnapshot } from './auth-hash.mjs';
 import { handleMail, loadBoxes } from './mail.mjs';
 import { deliverBatch } from './deliver.mjs';
-import { AUDIO_MAX_BYTES, audioEntry, classifyMessage, chatContacts, contactEntries, createSentMemory, groupContacts, historyEntry, historySyncEntries, normalizeOwnJid, pushContext, sendRecorded, senderContacts, takeContext } from './context.mjs';
+import { AUDIO_MAX_BYTES, FILE_MAX_BYTES, audioEntry, fileEntry, classifyMessage, chatContacts, contactEntries, createSentMemory, groupContacts, historyEntry, historySyncEntries, normalizeOwnJid, pushContext, sendRecorded, senderContacts, takeContext } from './context.mjs';
 
 const { API, SECRET } = process.env;
 const AUTH = '/tmp/wa-auth';
@@ -73,6 +73,23 @@ async function drainAudio() {
       } finally { audioDraining--; }
     })();
   }
+}
+
+// Fichiers WhatsApp : un à la fois (jusqu'à 10 Mo en base64), file bornée à 5.
+const fileQueue = [];
+let fileDraining = false;
+async function drainFiles() {
+  if (fileDraining) return;
+  fileDraining = true;
+  try {
+    for (let job; (job = fileQueue.shift()); ) {
+      try {
+        const buf = await downloadMediaMessage(job.m, 'buffer', {}, { logger, reuploadRequest: job.update });
+        if (!buf?.length || buf.length > FILE_MAX_BYTES) { console.error('fichier : taille refusée'); continue; }
+        await call('/file', 'POST', { ...job.entry, data: buf.toString('base64') });
+      } catch (e) { console.error('fichier :', e.message); }
+    }
+  } finally { fileDraining = false; }
 }
 
 async function drainHistory() {
@@ -207,6 +224,12 @@ async function connect() {
       if (au) {
         if (audioQueue.length >= 20) console.error('audio : file pleine, vocal ignoré');
         else { audioQueue.push({ m, entry: au, update: sock.updateMediaMessage }); drainAudio(); }
+      }
+      let fe = null;
+      try { fe = fileEntry({ type, m, ownJid, sent, disabledChats }); } catch (e) { console.error('fichier :', e.message); }
+      if (fe) {
+        if (fileQueue.length >= 5) console.error('fichier : file pleine, fichier ignoré');
+        else { fileQueue.push({ m, entry: fe, update: sock.updateMediaMessage }); drainFiles(); }
       }
       const r = classifyMessage({ type, m, ownJid, sent });
       if (r.action === 'buffer') pushContext(buffers, r.group, r.text);

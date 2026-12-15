@@ -358,3 +358,17 @@ test('chatContacts: conversations ouvertes, nom privé faible, groupe nommé', (
   const r = contactEntries(chatContacts([{ id: '212600000007@s.whatsapp.net', name: 'Sara' }, { id: 'g2@g.us', name: 'Bénévoles' }, { id: 'status@broadcast' }, null]));
   assert.deepEqual(r.map((c) => [c.jid, c.name, c.weak ?? false, c.kind]), [['212600000007@s.whatsapp.net', 'Sara', true, 'contact'], ['g2@g.us', 'Bénévoles', false, 'group']]);
 });
+
+import { fileEntry } from './context.mjs';
+test('fileEntry : document en privé, image en groupe, trop gros, hors notify', () => {
+  const sent = { hasId: () => false }, none = new Set();
+  const doc = { key: { remoteJid: '212600000000@s.whatsapp.net', id: 'ABCDEFGHIJ', fromMe: false }, pushName: 'Sara', messageTimestamp: 1700000000, message: { documentMessage: { fileName: 'devis.pdf', mimetype: 'application/pdf', fileLength: 1000, caption: 'à ranger' } } };
+  const e = fileEntry({ type: 'notify', m: doc, ownJid: '212611111111@s.whatsapp.net', sent, disabledChats: none });
+  assert.equal(e.filename, 'devis.pdf'); assert.equal(e.mime, 'application/pdf'); assert.equal(e.caption, 'à ranger'); assert.equal(e.from, '212600000000@s.whatsapp.net');
+  const img = { key: { remoteJid: '1203@g.us', id: 'IMG12345678', participant: '212622222222@s.whatsapp.net' }, message: { imageMessage: { mimetype: 'image/jpeg', fileLength: 5000 } } };
+  const g = fileEntry({ type: 'notify', m: img, ownJid: '', sent, disabledChats: none });
+  assert.match(g.filename, /^image-IMG12345\.jpeg$/); assert.equal(g.from, '212622222222@s.whatsapp.net');
+  assert.equal(fileEntry({ type: 'notify', m: { ...doc, message: { documentMessage: { fileLength: 11_000_000 } } }, ownJid: '', sent, disabledChats: none }), null);
+  assert.equal(fileEntry({ type: 'append', m: doc, ownJid: '', sent, disabledChats: none }), null);
+  assert.equal(fileEntry({ type: 'notify', m: doc, ownJid: '', sent, disabledChats: new Set(['212600000000@s.whatsapp.net']) }), null);
+});
