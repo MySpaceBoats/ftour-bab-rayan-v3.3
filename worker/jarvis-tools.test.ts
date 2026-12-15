@@ -35,7 +35,7 @@ const keys = (v: unknown, out: string[] = []): string[] => {
 describe("jarvisTools", () => {
     it("expose exactement les outils attendus", async () => {
         const { tools } = await setup();
-        expect(tools.map(x => x.name).sort()).toEqual(["budget_status", "cf_dns_list", "cf_email_routing", "cf_status", "cf_zones", "chiffres", "db_schema", "email_log", "event_add", "events_list", "file_read", "file_save", "files_list", "gh_list_files", "gh_list_prs", "gh_list_runs", "gh_read_file", "gh_search_code", "history_recent", "history_search", "kb_repos", "kb_search", "mail_boxes", "mail_folders", "mail_list", "mail_read", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "schedule_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
+        expect(tools.map(x => x.name).sort()).toEqual(["budget_status", "cf_dns_list", "cf_email_routing", "cf_status", "cf_zones", "chiffres", "db_schema", "email_log", "event_add", "events_list", "file_read", "file_save", "files_list", "gh_list_files", "gh_list_prs", "gh_list_runs", "gh_read_file", "gh_search_code", "history_recent", "history_search", "kb_repos", "kb_search", "mail_boxes", "mail_folders", "mail_list", "mail_read", "memory_add", "memory_search", "memory_update", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "schedule_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
     });
     it("note_add écrit avec author = actor.name", async () => {
         const { t, db } = await setup();
@@ -169,9 +169,9 @@ describe("jarvisTools", () => {
         await expect(t("propose_action").run({ kind: "day_set_open", payload: { day_number: 999, open: true } })).rejects.toThrow(/jour/);
         expect(((await db.prepare("SELECT COUNT(*) AS n FROM jarvis_actions").first()) as any).n).toBe(0);
     });
-    it("admin: 37 outils, écritures comprises", async () => {
+    it("admin: 40 outils, écritures comprises", async () => {
         const { tools } = await setup();
-        expect(tools.map(t => t.name).sort()).toEqual(["budget_status", "cf_dns_list", "cf_email_routing", "cf_status", "cf_zones", "chiffres", "db_schema", "email_log", "event_add", "events_list", "file_read", "file_save", "files_list", "gh_list_files", "gh_list_prs", "gh_list_runs", "gh_read_file", "gh_search_code", "history_recent", "history_search", "kb_repos", "kb_search", "mail_boxes", "mail_folders", "mail_list", "mail_read", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "schedule_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
+        expect(tools.map(t => t.name).sort()).toEqual(["budget_status", "cf_dns_list", "cf_email_routing", "cf_status", "cf_zones", "chiffres", "db_schema", "email_log", "event_add", "events_list", "file_read", "file_save", "files_list", "gh_list_files", "gh_list_prs", "gh_list_runs", "gh_read_file", "gh_search_code", "history_recent", "history_search", "kb_repos", "kb_search", "mail_boxes", "mail_folders", "mail_list", "mail_read", "memory_add", "memory_search", "memory_update", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "schedule_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
     });
     it("query_db et db_schema : admin seulement", async () => {
         const { t, db } = await setup();
