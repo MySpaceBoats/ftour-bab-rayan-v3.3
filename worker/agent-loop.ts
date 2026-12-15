@@ -43,7 +43,7 @@ function parseDsml(s: string): { name: string; args: Record<string, any> }[] | n
 }
 
 /** Reprise sur plusieurs messages : passé le délai, la boucle s'arrête entre deux étapes et rend son état (messages, étape) au lieu de répondre. */
-export type AgentState = { deadline: number; msgs?: Msg[]; step?: number; pending?: boolean; budget?: number; spent?: number; budgetHit?: boolean; failed?: boolean };
+export type AgentState = { deadline: number; msgs?: Msg[]; step?: number; pending?: boolean; budget?: number; spent?: number; budgetHit?: boolean; failed?: boolean; model?: string; estimated?: boolean };
 
 /** Coût d'un appel en dollars : « usage.cost » d'OpenRouter, sinon estimation au tarif Sonnet (2 $ / 10 $ par million de tokens). */
 const costOf = (u: any): number => (typeof u?.cost === "number" ? u.cost : ((u?.prompt_tokens ?? 0) * 2 + (u?.completion_tokens ?? 0) * 10) / 1e6);
@@ -60,7 +60,7 @@ export async function runAgent(ps: Provider[], system: string, history: Msg[], t
     if (over && !st!.budgetHit) { st!.budgetHit = true; msgs.push({ role: "user", content: "Budget de calcul atteint : conclus maintenant avec ce que tu as déjà trouvé, sans nouvel outil, et dis clairement ce qui reste à vérifier." }); }
     const last = i === maxSteps || over, res = await call(ps, { messages: msgs, max_tokens: 2500, usage: { include: true }, ...(last ? {} : { tools: spec, tool_choice: "auto" }) }, 20000);
     const j = "r" in res ? ((await res.r.json().catch(() => null)) as any) : null;
-    if (st) st.spent = (st.spent ?? 0) + costOf(j?.usage);
+    if (st) { st.spent = (st.spent ?? 0) + costOf(j?.usage); if (typeof j?.usage?.cost !== "number") st.estimated = true; if ("r" in res) st.model = res.model; }
     const m = j?.choices?.[0]?.message;
     if (!m) { if (st) st.failed = true; return i === 0 ? null : "Je n'ai pas pu terminer : aucun modèle n'a répondu à temps."; }
     let calls = m.tool_calls ?? [];
