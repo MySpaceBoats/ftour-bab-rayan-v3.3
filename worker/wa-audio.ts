@@ -4,7 +4,8 @@ const MAX_TEXT = 2000;
 const MODEL = "@cf/openai/whisper-large-v3-turbo";
 
 /** Déclencheur parlé : un vocal ne réveille Jarvis que si la transcription le nomme. */
-const SPOKEN = /\b(?:hey\s+jarvis|mr\.?\s*jarvis|mister\s+jarvis|mr\.?\s*jar|jarvis)\b/i;
+// Variantes courantes de Whisper (« Jarvice », « Jarvi », « Jarves »...) incluses.
+export const SPOKEN = /\b(?:(?:hey|mr\.?|mister|monsieur)\s*)?jar(?:vis|vice|ves|vi)\b|\bmr\.?\s*jar\b/i;
 export const spokenTrigger = (text: string): boolean => SPOKEN.test(text);
 
 /** Taille décodée approximative d'un base64 (sans le décoder). */

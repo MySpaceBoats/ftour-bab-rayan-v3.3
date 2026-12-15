@@ -6,7 +6,7 @@ import type { Actor } from "./jarvis-tools";
 import type { GhEnv } from "./superassistant-tools";
 import { chatStatus, disableChat, enableChat, disabledChats, parseHistoryCommand, recordHistory } from "./wa-history";
 import { ACTIONS } from "./jarvis-registry";
-import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, base64Bytes, spokenTrigger, transcribe } from "./wa-audio";
+import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, SPOKEN, base64Bytes, spokenTrigger, transcribe } from "./wa-audio";
 import { takeResync, upsertContacts } from "./wa-contacts";
 import { cancelAction, claimForExecution, finishAction, pendingFor } from "./jarvis-actions";
 
@@ -227,11 +227,12 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
             const name = member?.name ?? "~" + ((str(body.name) && body.name.trim() ? body.name.trim().slice(0, 80) : phone) || "inconnu");
             const ts = Number.isFinite(body.ts) ? body.ts : now;
             // Une commande d'historique parlée n'est jamais stockée (comme /history) mais reste exécutée.
-            const cmd = t.replace(/^\s*(?:hey\s+jarvis|mr\.?\s*jarvis|mister\s+jarvis|mr\.?\s*jar|jarvis)\b[\s,:]*/i, "");
+            const cmd = t.replace(new RegExp("^\\s*(?:" + SPOKEN.source + ")[\\s,:]*", "i"), "");
             const isCmd = parseHistoryCommand(cmd) !== null;
             const stored = !isCmd && await recordHistory(db, { id: body.id, chat: body.chat, phone, name, text: "🎤 " + t, ts }, now);
             // Non-membre : jamais transmis à handleInbound (il y enfilerait un refus).
-            const triggered = !!member && spokenTrigger(t);
+            // Admin en message privé : tout vocal est traité, sans mot déclencheur (groupes : mot déclencheur requis).
+            const triggered = !!member && (spokenTrigger(t) || (member.level === "admin" && !body.chat.endsWith("@g.us")));
             if (triggered) {
                 const answer: AnswerFn = answerOverride ?? (a => answerCommand(env, db, a, now));
                 await handleInbound(db, { id: body.id, group: body.chat, from, text: "#mrjar " + (isCmd ? cmd : t), context: [] }, now, answer, waitUntil, { ...env, DB: db });

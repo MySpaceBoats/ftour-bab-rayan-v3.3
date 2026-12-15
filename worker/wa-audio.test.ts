@@ -7,7 +7,7 @@ import { disableChat } from "./wa-history";
 import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, spokenTrigger, transcribe } from "./wa-audio";
 
 describe("spokenTrigger", () => {
-    it.each(["hey Jarvis, quel temps", "Mister Jarvis", "jarvis", "Mr. Jarvis il pleut ?"])("true: %s", t => expect(spokenTrigger(t)).toBe(true));
+    it.each(["hey Jarvis, quel temps", "Mister Jarvis", "jarvis", "Mr. Jarvis il pleut ?", "Jarvice, ouvre demain", "Mr Jarves", "Monsieur Jarvi"])("true: %s", t => expect(spokenTrigger(t)).toBe(true));
     it.each(["le jardin", "jarvisation", "bonjour"])("false: %s", t => expect(spokenTrigger(t)).toBe(false));
 });
 
