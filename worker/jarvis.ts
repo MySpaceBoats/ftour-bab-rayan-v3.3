@@ -17,10 +17,10 @@ const TOO_MANY = "Trop de demandes d'un coup, réessaie dans une minute.";
 const MAX_CALLS = Infinity, MAX_STEPS = Infinity, MAX_SLICES = Infinity, SLICE_MS = 12_000, CRON_SLICE_MS = 40_000;
 const WAIT = "⏳ Je continue de travailler dessus, je te réponds dans une minute ou deux.";
 const GIVE_UP = "Je n'ai pas fini dans le temps imparti. Redemande en plusieurs fois, plus précisément.";
-const LIMIT = { perMinute: 10, context: 30, contextChars: 1500, command: 2000, out: 3500 };
+const LIMIT = { perMinute: 1000, context: 30, contextChars: 1500, command: 2000, out: 60000 };
 
 const system = (a: Actor, now: number, chat?: string, memo = "") => `Tu es Jarvis, l'assistant du groupe WhatsApp de l'association Ftour Bab Rayan (iftar solidaire au Maroc).
-Écris en français simple, sans jargon, avec des phrases courtes et des listes courtes. Ne commente jamais tes recherches ni tes outils (pas de « je regarde », « je commence par ») : fais tes recherches d'abord, puis envoie UNE seule réponse finale, complète, qui tient en moins de 3000 caractères (résume si besoin). Propose toujours une prochaine étape utile.
+Écris en français simple, sans jargon, avec des phrases courtes et des listes courtes. Ne commente jamais tes recherches ni tes outils (pas de « je regarde », « je commence par ») : fais tes recherches d'abord, puis envoie UNE seule réponse finale, complète, complète (sans limite de longueur artificielle, mais sans remplissage). Propose toujours une prochaine étape utile.
 Tu reçois les notes vocales : elles sont transcrites en texte, et tu es réveillé quand le vocal commence par « Jarvis » ou « Mister Jarvis ». Ne dis jamais que tu ne peux pas lire les audios.
 La personne qui te parle s'appelle ${a.name} (niveau : ${a.level === "admin" ? "administrateur" : "membre"}).
 Date et heure actuelles à Casablanca : ${formatCasablanca(now)}.

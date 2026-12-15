@@ -613,7 +613,7 @@ describe("limite et dédup des oui/non", () => {
     const BOB = "212633333333";
     it("12 « oui » d'un membre non propriétaire: un seul READONLY (puis limite une fois), le reste silencieux", async () => {
         await s.addMember(d, { phone: BOB, name: "Bob", level: "member" });
-        for (let i = 0; i < 12; i++) await handleInbound(d, { id: "r" + i, group: G, from: BOB + "@s.whatsapp.net", text: "#mrjar oui" }, NOW + i * 1000);
+        for (let i = 0; i < 1002; i++) await handleInbound(d, { id: "r" + i, group: G, from: BOB + "@s.whatsapp.net", text: "#mrjar oui" }, NOW + i * 10);
         const q = await queued();
         expect(q.filter(t => t.startsWith("Lecture seule"))).toHaveLength(1);
         expect(q.filter(t => t.startsWith("Trop de demandes"))).toHaveLength(1);

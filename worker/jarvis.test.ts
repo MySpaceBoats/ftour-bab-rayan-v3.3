@@ -71,18 +71,18 @@ describe("answerCommand", () => {
     });
     it("refuse la 11e commande dans la minute sans appeler le modèle", async () => {
         const db = fakeWaDb();
-        await inbox(db, 11);
+        await inbox(db, 1001);
         expect(await answerCommand(ENV, db, { actor, text: "#mrjar a", context: [] }, NOW)).toBe("Trop de demandes d'un coup, réessaie dans une minute.");
         expect(fetchMock).not.toHaveBeenCalled();
     });
     it("Trop de demandes : une seule réponse en file par fenêtre", async () => {
         const db = fakeWaDb();
-        await inbox(db, 11);
+        await inbox(db, 1001);
         const first = await answerCommand(ENV, db, { actor, text: "#mrjar a", context: [] }, NOW);
         expect(first).toContain("Trop de demandes");
         await enqueue(db, "g", first, NOW);
         expect(await answerCommand(ENV, db, { actor, text: "#mrjar b", context: [] }, NOW + 1000)).toBe("");
-        for (let i = 0; i < 11; i++) await recordInbox(db, { waId: `late${i}`, groupJid: "g", phone: actor.phone, text: "#mrjar x" }, NOW + 69000);
+        for (let i = 0; i < 1001; i++) await recordInbox(db, { waId: `late${i}`, groupJid: "g", phone: actor.phone, text: "#mrjar x" }, NOW + 69000);
         expect(await answerCommand(ENV, db, { actor, text: "#mrjar c", context: [] }, NOW + 70000)).toContain("Trop de demandes");
     });
     it("accepte 10 commandes et ignore celles de plus d'une minute", async () => {
@@ -104,9 +104,9 @@ describe("answerCommand", () => {
         fetchMock.mockResolvedValue(reply({ content: "" }));
         expect(await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar a", context: [] }, NOW)).toBe("Présent. mais je ne peux pas réfléchir pour l'instant.");
     });
-    it("tronque à 3500 caractères", async () => {
-        fetchMock.mockResolvedValue(reply({ content: "x".repeat(20000) }));
-        expect((await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar a", context: [] }, NOW)).length).toBe(3500);
+    it("tronque à 60000 caractères", async () => {
+        fetchMock.mockResolvedValue(reply({ content: "x".repeat(70000) }));
+        expect((await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar a", context: [] }, NOW)).length).toBe(60000);
     });
     it("outils : seuls les 33 attendus, modèle par défaut ou JARVIS_MODEL", async () => {
         fetchMock.mockResolvedValue(reply({ content: "non" }));

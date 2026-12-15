@@ -62,13 +62,13 @@ describe("queryDb", () => {
         expect(JSON.parse(await queryDb(db, "WITH v AS (SELECT id FROM t_volunteers) SELECT id FROM v"))).toEqual([{ id: 1 }]);
     });
 
-    it("limite à 200 lignes et 6000 caractères", async () => {
-        const many = await queryDb(db, "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<300) SELECT i FROM c");
+    it("limite à 5000 lignes et 100000 caractères", async () => {
+        const many = await queryDb(db, "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<6000) SELECT i FROM c");
         const [arr, note] = many.split("\n");
-        expect(JSON.parse(arr)).toHaveLength(200);
+        expect(JSON.parse(arr)).toHaveLength(5000);
         expect(note).toBe("… au moins 1 ligne de plus : agrège ou filtre");
-        const big = await queryDb(db, "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<150) SELECT i, printf('%0100d', i) AS pad FROM c");
-        expect(big.length).toBeLessThanOrEqual(6000);
+        const big = await queryDb(db, "WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<1500) SELECT i, printf('%0100d', i) AS pad FROM c");
+        expect(big.length).toBeLessThanOrEqual(100000);
         expect(big).toContain("… (tronqué : agrège ou filtre)");
     });
 });
@@ -76,7 +76,7 @@ describe("queryDb", () => {
 describe("enveloppe LIMIT", () => {
     beforeEach(async () => {
         await db.prepare("DELETE FROM t_volunteers").run();
-        await db.prepare("WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<501) INSERT INTO t_volunteers (id, name) SELECT i, 'n' FROM c").run();
+        await db.prepare("WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<5002) INSERT INTO t_volunteers (id, name) SELECT i, 'n' FROM c").run();
     });
     it.each(["SELECT id FROM t_volunteers) --", "SELECT id FROM t_volunteers) LIMIT 100000 --"])("plafonne malgré %s", async sql => {
         const seen: string[] = [];
@@ -85,10 +85,10 @@ describe("enveloppe LIMIT", () => {
         try { out = await queryDb(spy as typeof db, sql); } catch { /* refus sûr accepté */ }
         if (out !== undefined) {
             const [arr, note] = out.split("\n");
-            expect(JSON.parse(arr).length).toBeLessThanOrEqual(200);
+            expect(JSON.parse(arr).length).toBeLessThanOrEqual(5000);
             expect(note).toContain("au moins 1 ligne de plus");
         }
-        for (const q of seen) expect(q).toMatch(/\n\) LIMIT 201$/);
+        for (const q of seen) expect(q).toMatch(/\n\) LIMIT 5001$/);
     });
     it("accepte un commentaire final légitime", async () => {
         expect(JSON.parse(await queryDb(db, "SELECT 1 AS n --"))).toEqual([{ n: 1 }]);

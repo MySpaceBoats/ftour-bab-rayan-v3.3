@@ -4,7 +4,7 @@ import type { Tool } from "./superassistant-tools";
 export type Provider = { name: string; url: string; key: string; extra: Record<string, string>; models: string[] };
 export type Msg = Record<string, unknown>;
 
-export const clip = (s: string, n = 6000) => (s.length > n ? s.slice(0, n) + `\n… [tronqué : ${s.length - n} caractères]` : s);
+export const clip = (s: string, n = 60_000) => (s.length > n ? s.slice(0, n) + `\n… [tronqué : ${s.length - n} caractères]` : s);
 
 /** Essaie chaque fournisseur/modèle gratuit jusqu'à une réponse ok. */
 export async function call(ps: Provider[], body: object, timeout: number): Promise<{ r: Response; model: string } | { error: string }> {
