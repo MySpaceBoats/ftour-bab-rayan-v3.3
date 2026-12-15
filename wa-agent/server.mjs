@@ -9,6 +9,7 @@ import makeWASocket, { ALL_WA_PATCH_NAMES, Browsers, DisconnectReason, downloadM
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { authSnapshot } from './auth-hash.mjs';
+import { handleMail, loadBoxes } from './mail.mjs';
 import { deliverBatch } from './deliver.mjs';
 import { AUDIO_MAX_BYTES, audioEntry, classifyMessage, chatContacts, contactEntries, createSentMemory, groupContacts, historyEntry, historySyncEntries, normalizeOwnJid, pushContext, sendRecorded, senderContacts, takeContext } from './context.mjs';
 
@@ -251,8 +252,19 @@ async function loop() {
   }
 }
 
-http.createServer((req, res) => {
+const mailBoxes = loadBoxes(process.env.MAIL_PASSWORDS);
+http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
+  const m = req.method === 'POST' && /^\/mail\/([a-z]+)$/.exec(req.url ?? '');
+  if (m) { // appelé par le Worker seulement (Bearer SECRET) ; corps JSON ≤ 100 Ko
+    if (!SECRET || req.headers.authorization !== `Bearer ${SECRET}`) { res.writeHead(401); return res.end(); }
+    let raw = '';
+    for await (const c of req) { raw += c; if (raw.length > 100_000) { res.writeHead(413); return res.end(); } }
+    let body; try { body = raw ? JSON.parse(raw) : {}; } catch { res.writeHead(400); return res.end(); }
+    const [status, out] = await handleMail(m[1], body, mailBoxes);
+    res.writeHead(status, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify(out));
+  }
   res.writeHead(404); res.end();
 }).listen(8080);
 

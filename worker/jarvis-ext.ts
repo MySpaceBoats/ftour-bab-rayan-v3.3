@@ -1,5 +1,5 @@
 // Jarvis : connexions Cloudflare (état, cache, retour arrière) et Resend (journal, envoi, relance). Propriétaire seule ; toute écriture passe par propose_action + « oui ».
-export type ExtEnv = { CLOUDFLARE_API_TOKEN?: string; CLOUDFLARE_ACCOUNT_ID?: string; RESEND_API_KEY?: string; EMAIL_PROVIDER_KEY?: string };
+export type ExtEnv = { CLOUDFLARE_API_TOKEN?: string; CLOUDFLARE_ACCOUNT_ID?: string; RESEND_API_KEY?: string; EMAIL_PROVIDER_KEY?: string; WA_AGENT?: unknown; WA_AGENT_SECRET?: string };
 
 export const WORKER = "ftour-bab-rayan-v2", PAGES = "ftour-bab-rayan-v3-3", ZONE = "ftourbabrayan.ma";
 const FROM = "Ftour Bab Rayan <noreply@ftourbabrayan.ma>", REPLY = "contact@ftourbabrayan.ma", SIGN = "\n\n— envoyé par Jarvis, assistant de Reda";

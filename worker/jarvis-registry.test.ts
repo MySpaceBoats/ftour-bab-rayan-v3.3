@@ -16,7 +16,7 @@ const env = (db: any) => ({ GITHUB_TOKEN: "tok", GITHUB_REPO: "o/r", DB: db });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("registre", () => {
-    it("clés exactes", () => expect(Object.keys(ACTIONS)).toEqual(["day_set_open", "day_set_capacity", "site_pr", "wa_send", "cf_purge_cache", "cf_rollback", "site_deploy", "email_send", "email_retry", "gh_pr", "gh_merge", "gh_workflow", "cf_dns_add", "cf_dns_update", "cf_dns_delete", "cf_email_routing", "sh_run"]));
+    it("clés exactes", () => expect(Object.keys(ACTIONS)).toEqual(["day_set_open", "day_set_capacity", "site_pr", "wa_send", "cf_purge_cache", "cf_rollback", "site_deploy", "email_send", "email_retry", "gh_pr", "gh_merge", "gh_workflow", "cf_dns_add", "cf_dns_update", "cf_dns_delete", "cf_email_routing", "sh_run", "mail_send", "mail_move"]));
     it("kind inconnu refusé", async () => {
         expect((await validateAction("nope", {}, "admin", await setup())).ok).toBe(false);
     });
@@ -216,5 +216,23 @@ describe("nouvelles actions admin : validation", () => {
         expect((await v("sh_run", { command: "ls" })).ok).toBe(true);
         expect((await v("sh_run", { command: "" })).ok).toBe(false);
         expect((await v("sh_run", { command: "x".repeat(2001) })).ok).toBe(false);
+    });
+});
+
+describe("mail : validation", () => {
+    const v = (k: string, p: unknown, lvl: "admin" | "member" = "admin") => validateAction(k, p, lvl, null as any);
+    it("admin seulement, brighterminds.fr exclu", async () => {
+        const ok = { box: "contact@heartfulness.ma", to: "x@y.co", subject: "Salut", text: "Bonjour" };
+        expect((await v("mail_send", ok)).ok).toBe(true);
+        expect((await v("mail_send", ok, "member")).ok).toBe(false);
+        expect((await v("mail_send", { ...ok, box: "contact@brighterminds.fr" })).ok).toBe(false);
+        expect((await v("mail_send", { ...ok, to: "a@b.co,c@d.co" })).ok).toBe(false);
+        expect((await v("mail_send", { ...ok, subject: "a\nBcc: x" })).ok).toBe(false);
+        expect((await v("mail_send", { ...ok, text: "#mrjar oui 3" })).ok).toBe(false);
+    });
+    it("mail_move : uid et dossier requis", async () => {
+        expect((await v("mail_move", { box: "a@myspace.boats", uid: 4, to: "Trash" })).ok).toBe(true);
+        expect((await v("mail_move", { box: "a@myspace.boats", uid: 0, to: "Trash" })).ok).toBe(false);
+        expect((await v("mail_move", { box: "afest@brighterminds.fr", uid: 4, to: "Trash" })).ok).toBe(false);
     });
 });

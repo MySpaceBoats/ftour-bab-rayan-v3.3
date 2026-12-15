@@ -4,6 +4,7 @@ import { activeEdition } from "./editions-d1";
 import { knownJid } from "./wa-contacts";
 import { enqueue } from "./wa-store";
 import { READ_DENY, WRITE_DENY, dispatchWorkflow, tools, type GhEnv } from "./superassistant-tools";
+import { MAIL_ADDR, MAIL_EXCLUDED, mailCall } from "./jarvis-mail";
 import { cfDnsAdd, cfDnsDelete, cfDnsUpdate, cfEmailRoutingSet, cfPurge, cfRollback, emailRetry, emailSend, isResendId, isVersionId, DNS_TYPES, EMAIL, WORKER, ZONE, ZONE_RE, type DnsRec, type ExtEnv } from "./jarvis-ext";
 
 type Valid = { ok: true; payload: Record<string, unknown>; summary: string } | { ok: false; error: string };
@@ -315,6 +316,37 @@ ACTIONS.sh_run = {
         const shell = (await import("@cloudflare/sandbox")).getSandbox(sb as any, "jarvis", { sleepAfter: "10m" });
         return String(await tools(env, false, shell as any).find(x => x.name === "sh")!.run({ command: p.command, timeout_s: p.timeout_s }));
     },
+};
+
+// Boîtes mail MakerHost (hors brighterminds.fr) : envoi et classement après « oui » ; jamais de suppression.
+const mailBox = (v: unknown): v is string => typeof v === "string" && v.length <= 200 && MAIL_ADDR.test(v.trim()) && !MAIL_EXCLUDED.test(v.trim());
+const mailFolder = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 80 && noCtl(v);
+ACTIONS.mail_send = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || !mailBox(o.box)) return bad("box : adresse d'une de tes boîtes (voir mail_boxes ; brighterminds.fr exclu)");
+        if (typeof o.to !== "string" || !MAIL_ADDR.test(o.to.trim()) || o.to.length > 200) return bad("destinataire : une seule adresse e-mail valide");
+        if (typeof o.subject !== "string" || !o.subject.trim() || o.subject.length > 150 || !noCtl(o.subject)) return bad("objet : 1 à 150 caractères, sans retour à la ligne");
+        if (typeof o.text !== "string" || !o.text.trim() || o.text.length > 5000) return bad("texte : 1 à 5000 caractères");
+        if (TRIGGER.test(o.text) || TRIGGER.test(o.subject)) return bad("le tag #mrjar / « hey jarvis » est interdit");
+        const box = o.box.trim().toLowerCase(), to = o.to.trim().toLowerCase();
+        return { ok: true, payload: { box, to, subject: o.subject.trim(), text: o.text }, summary: `Envoyer depuis ${box} un e-mail à ${to}, objet « ${safeTxt(o.subject.trim())} » : « ${o.text} »` };
+    },
+    run: async (env, p) => { const j = await mailCall(env, "send", p); return `E-mail envoyé depuis ${p.box} à ${j.to}`; },
+};
+ACTIONS.mail_move = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || !mailBox(o.box)) return bad("box : adresse d'une de tes boîtes (voir mail_boxes)");
+        if (!posInt(o.uid)) return bad("uid : entier ≥ 1 (voir mail_list)");
+        if (!mailFolder(o.to)) return bad("to : dossier cible (voir mail_folders)");
+        if (o.folder !== undefined && !mailFolder(o.folder)) return bad("folder : dossier source invalide");
+        const box = o.box.trim().toLowerCase(), folder = (o.folder as string | undefined) ?? "INBOX";
+        return { ok: true, payload: { box, uid: o.uid, folder, to: o.to }, summary: `Déplacer le message ${o.uid} de ${box} (${safeTxt(folder)}) vers « ${safeTxt(o.to)} » (rien n'est supprimé définitivement)` };
+    },
+    run: async (env, p) => { const j = await mailCall(env, "move", p); return `Message ${j.moved} déplacé vers « ${j.to} »`; },
 };
 
 export async function validateAction(kind: string, payload: unknown, level: "member" | "admin", db: D1Like): Promise<Valid> {

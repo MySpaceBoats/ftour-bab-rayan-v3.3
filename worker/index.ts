@@ -56,6 +56,7 @@ export interface Env {
   GALLERY_MEDIA?: R2Like;
   /** WhatsApp (Jarvis): bearer secret of the agent, AES key (base64) for the sealed session, daily send cap. */
   WA_AGENT_SECRET?: string;
+  MAIL_PASSWORDS?: string;
   WA_SESSION_KEY?: string;
   WA_DAILY_MAX?: string;
   /** WhatsApp container (Durable Object namespace) and public Worker origin the agent calls back. */
