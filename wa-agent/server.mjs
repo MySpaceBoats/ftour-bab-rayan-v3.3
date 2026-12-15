@@ -44,7 +44,7 @@ async function pushState(patch = {}) {
 }
 
 // Remplace la liste ; en cas d'erreur on garde l'ancienne (le Worker reste l'autorité). Aucun texte de message n'est loggé.
-let historyOkAt = Date.now();
+let historyOkAt = Date.now(), historyCheckedAt = 0;
 async function refreshHistoryChats() {
   try { disabledChats = new Set((await call('/history-chats', 'GET')).disabled ?? []); historyOkAt = Date.now(); }
   catch (e) { console.error('history-chats :', e.message); if (Date.now() - historyOkAt > 60_000) disabledChats = new Set(); } // échec : après 60 s on vide le pré-filtre et on poste, le Worker tranche
@@ -55,19 +55,23 @@ const historyQueue = [];
 let draining = false;
 // Notes vocales : file mémoire bornée, traitée séquentiellement en arrière-plan (ne bloque pas les messages texte). Perte acceptée.
 const audioQueue = [];
-let audioDraining = false;
+let audioDraining = 0;
+const AUDIO_PARALLEL = 3; // notes vocales transcrites 3 par 3 (une seule à la fois avant)
 async function drainAudio() {
-  if (audioDraining) return;
-  audioDraining = true;
-  try {
-    for (let job; (job = audioQueue.shift()); ) {
+  while (audioDraining < AUDIO_PARALLEL && audioQueue.length) {
+    audioDraining++;
+    (async () => {
       try {
-        const buf = await downloadMediaMessage(job.m, 'buffer', {}, { logger, reuploadRequest: job.update });
-        if (!buf?.length || buf.length > AUDIO_MAX_BYTES) { console.error('audio : taille refusée'); continue; }
-        await call('/audio', 'POST', { ...job.entry, audio: buf.toString('base64') });
-      } catch (e) { console.error('audio :', e.message); }
-    }
-  } finally { audioDraining = false; }
+        for (let job; (job = audioQueue.shift()); ) {
+          try {
+            const buf = await downloadMediaMessage(job.m, 'buffer', {}, { logger, reuploadRequest: job.update });
+            if (!buf?.length || buf.length > AUDIO_MAX_BYTES) { console.error('audio : taille refusée'); continue; }
+            await call('/audio', 'POST', { ...job.entry, audio: buf.toString('base64') });
+          } catch (e) { console.error('audio :', e.message); }
+        }
+      } finally { audioDraining--; }
+    })();
+  }
 }
 
 async function drainHistory() {
@@ -226,8 +230,8 @@ async function resyncContacts() {
 // ---- Envoi : file du Worker, toutes les 5 s ----
 async function loop() {
   for (;;) {
-    await wait(1_500); // relève de la file d'envoi : 1,5 s (5 s avant) pour répondre vite, surtout au propriétaire
-    await refreshHistoryChats();
+    await wait(700); // relève de la file d'envoi : 0,7 s (5 s avant) pour répondre vite, surtout au propriétaire
+    if (Date.now() - historyCheckedAt > 10_000) { historyCheckedAt = Date.now(); refreshHistoryChats(); } // en arrière-plan : n'ajoute plus un aller-retour avant chaque relève
     if (loggedOut || state.status !== 'connected') continue;
     try {
       const { messages, resync } = await call('/claim', 'POST', {});
