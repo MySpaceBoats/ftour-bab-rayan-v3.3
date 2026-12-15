@@ -5,7 +5,7 @@ import { getInstallationToken } from "./github-app";
 import type { D1Like } from "./gallery-d1";
 
 export type GhEnv = {
-  GITHUB_TOKEN?: string; GITHUB_REPO?: string; GITHUB_OWNERS?: string; GITHUB_BRANCH?: string; GITHUB_DEPLOY_WORKFLOW?: string;
+  GITHUB_TOKEN?: string; GITHUB_REPO?: string; GITHUB_OWNERS?: string; GITHUB_TOKEN_MYSPACEBOATS?: string; GITHUB_TOKEN_REDA_SEBBANI?: string; GITHUB_BRANCH?: string; GITHUB_DEPLOY_WORKFLOW?: string;
   GITHUB_APP_ID?: string; GITHUB_APP_INSTALLATION_ID?: string; GITHUB_APP_PRIVATE_KEY?: string;
   CLOUDFLARE_API_TOKEN?: string; CLOUDFLARE_ACCOUNT_ID?: string;
   DB?: Pick<D1Like, "prepare">;
@@ -25,7 +25,9 @@ const safe = (p: string) => !!p && !p.includes("..") && !/[\0\\]/.test(p);
 const b64 = (u: Uint8Array) => { let s = ""; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
 const msg = (m: unknown) => { const s = String(m ?? "").replace(/[\r\n]+/g, " ").slice(0, 160).trim(); if (!s) throw new Error("message de commit requis"); return s; };
 
-const ghToken = async (env: GhEnv) => env.GITHUB_TOKEN || (await getInstallationToken({ appId: env.GITHUB_APP_ID!, installationId: env.GITHUB_APP_INSTALLATION_ID!, privateKey: env.GITHUB_APP_PRIVATE_KEY! })).token;
+// Un jeton par compte : GITHUB_TOKEN_<PROPRIÉTAIRE> (ex. GITHUB_TOKEN_REDA_SEBBANI) prime sur GITHUB_TOKEN, puis GitHub App.
+const ownerToken = (env: GhEnv) => (env as Record<string, string | undefined>)["GITHUB_TOKEN_" + repo(env).split("/")[0].toUpperCase().replace(/[^A-Z0-9]/g, "_")];
+const ghToken = async (env: GhEnv) => ownerToken(env) || env.GITHUB_TOKEN || (await getInstallationToken({ appId: env.GITHUB_APP_ID!, installationId: env.GITHUB_APP_INSTALLATION_ID!, privateKey: env.GITHUB_APP_PRIVATE_KEY! })).token;
 
 async function gh(env: GhEnv, path: string, opt: RequestInit = {}): Promise<any> {
   const token = await ghToken(env);
@@ -140,7 +142,7 @@ export function tools(env: GhEnv, allow: boolean, shell?: Shell): Tool[] {
       const r = a.repo == null || a.repo === "" ? "" : String(a.repo).trim();
       if (!r || r.toLowerCase() === repo(env).toLowerCase()) return t.run(a);
       if (!/^[\w.-]+\/[\w.-]+$/.test(r) || !owners.includes(r.split("/")[0].toLowerCase())) throw new Error(`dépôt refusé : ${r} (comptes autorisés : ${owners.join(", ")})`);
-      const info = await gh(env, `/repos/${r}`); // branche par défaut de ce dépôt : c'est elle que allow protège
+      const info = await gh({ ...env, GITHUB_REPO: r }, `/repos/${r}`); // branche par défaut de ce dépôt : c'est elle que allow protège
       return repoTools({ ...env, GITHUB_REPO: r, GITHUB_BRANCH: info.default_branch }, allow).find(x => x.name === t.name)!.run(a);
     },
   });

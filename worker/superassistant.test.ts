@@ -112,3 +112,16 @@ describe("superassistant multi-dépôts", () => {
     await expect(get({ GITHUB_OWNERS: "reda-sebbani" }, "write_file").run({ repo: "reda-sebbani/landing-casa", path: "a.txt", content: "x", message: "m", branch: "master" })).rejects.toThrow(/désactivé/);
   });
 });
+
+describe("superassistant jeton par compte", () => {
+  it("choisit GITHUB_TOKEN_<propriétaire> selon le dépôt visé", async () => {
+    const auth: string[] = [];
+    vi.stubGlobal("fetch", async (u: string, i?: RequestInit) => (auth.push(`${u.split("/repos/")[1]?.split("/")[0]}:${(i?.headers as any).Authorization}`), new Response(JSON.stringify(u.endsWith("/landing") ? { default_branch: "main" } : []), { status: 200 })));
+    const t = tools({ GITHUB_TOKEN: "defaut", GITHUB_TOKEN_REDA_SEBBANI: "tokR", GITHUB_TOKEN_MYSPACEBOATS: "tokM", GITHUB_OWNERS: "MySpaceBoats,reda-sebbani" }, false).find(x => x.name === "list_prs")!;
+    await t.run({ repo: "reda-sebbani/landing" });
+    await t.run({ repo: "MySpaceBoats/autre" });
+    await t.run({});
+    expect(auth).toContain("reda-sebbani:Bearer tokR"); expect(auth).toContain("MySpaceBoats:Bearer tokM");
+    expect(auth.every(a => !a.includes("defaut"))).toBe(true);
+  });
+});
