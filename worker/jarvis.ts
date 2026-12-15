@@ -64,7 +64,7 @@ export async function answerCommand(env: JarvisEnv, db: D1Like, a: { actor: Acto
     const provider: Provider = {
         name: "openrouter", url: "https://openrouter.ai/api/v1/chat/completions", key: env.OPENROUTER_API_KEY,
         extra: { "HTTP-Referer": "https://admin.ftourbabrayan.ma", "X-Title": "Ftour Bab Rayan" },
-        models: [env.JARVIS_MODEL || "deepseek/deepseek-v4-flash"],
+        models: [env.JARVIS_MODEL || "anthropic/claude-sonnet-5.5"],
     };
     const ctx = a.context.slice(-LIMIT.context).map(l => String(l).slice(0, LIMIT.contextChars));
     const history = [
