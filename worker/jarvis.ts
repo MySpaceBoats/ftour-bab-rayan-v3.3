@@ -8,12 +8,13 @@ import { neutralizeTag, stripTag } from "./wa-core";
 import { formatCasablanca } from "./pm-time";
 import type { ExtEnv } from "./jarvis-ext";
 import { loadContext } from "./jarvis-files";
+import { report, type ReportEnv } from "./jarvis-report";
 import { memoryContext } from "./jarvis-memory";
 import { claimDue } from "./jarvis-sched";
 import { blockedMessage, ecoModel, reserve, settle, type BudgetEnv, type Plan } from "./jarvis-budget";
 import { getLinePhone, memberByPhone } from "./wa-store";
 
-export type JarvisEnv = { OPENROUTER_API_KEY?: string; JARVIS_MODEL?: string } & BudgetEnv & ExtEnv;
+export type JarvisEnv = { OPENROUTER_API_KEY?: string; JARVIS_MODEL?: string } & BudgetEnv & ReportEnv & ExtEnv;
 
 const FALLBACK = "Présent. mais je ne peux pas réfléchir pour l'instant.";
 const TOO_MANY = "Trop de demandes d'un coup, réessaie dans une minute.";
@@ -77,6 +78,7 @@ const providerOf = (env: JarvisEnv, eco = false): Provider => ({
 type Job = { spent?: number; actor: Actor; chat: string; msgs: Msg[]; step: number; tainted: boolean; slices: number; prefix?: string; watch?: boolean };
 /** Régularise la réservation sur le coût réel et envoie au propriétaire les alertes de seuil (jamais bloquant). */
 async function settleRun(env: JarvisEnv, db: D1Like, plan: Plan, st: AgentState, base: number, phone: string, chat: string, now: number): Promise<void> {
+    await report(env, { kind: "command", usd: Math.max(0, (st.spent ?? 0) - base), status: st.failed ? "failed" : "ok", summary: `${st.model ?? ""}${st.pending ? " (en pause)" : ""}` }, now);
     try {
         const msgs = await settle(env, db, { plan, actual: Math.max(0, (st.spent ?? 0) - base), model: st.model ?? "", phone, chat, estimated: !!st.estimated }, now);
         const own = msgs.length ? await getLinePhone(db) : "";

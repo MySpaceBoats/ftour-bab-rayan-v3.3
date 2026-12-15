@@ -6,6 +6,7 @@ import type { Actor } from "./jarvis-tools";
 import type { GhEnv } from "./superassistant-tools";
 import { chatStatus, disableChat, enableChat, disabledChats, parseHistoryCommand, recordHistory } from "./wa-history";
 import { ACTIONS } from "./jarvis-registry";
+import { report } from "./jarvis-report";
 import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, SPOKEN, base64Bytes, spokenTrigger, transcribe } from "./wa-audio";
 import { MAX_FILE, cleanName, saveFile } from "./jarvis-files";
 import { takeResync, upsertContacts } from "./wa-contacts";
@@ -46,6 +47,7 @@ async function confirm(db: D1Like, actor: Actor, c: { verdict: "yes" | "no"; id?
     if (!r.ok) return say(r.reason === "expired" ? "Cette action a expiré, redemande-la." : r.reason === "forbidden" ? "Seul l'auteur ou un admin peut confirmer." : "Aucune action en attente.");
     const done = id;
     const fail = async (msg: string) => {
+        await report(env ?? {}, { kind: "action:" + (r.row?.kind ?? "?"), status: "failed", summary: clip(msg) }, now);
         try { await finishAction(db, done, false, clip(msg), now); } catch (e) { console.error("jarvis: finishAction(échec) a échoué", done, e); }
         return say("Échec : " + clip(msg));
     };
@@ -54,6 +56,7 @@ async function confirm(db: D1Like, actor: Actor, c: { verdict: "yes" | "no"; id?
     if (!env) return fail("exécution indisponible");
     try {
         const result = clip(await def.run(env, JSON.parse(r.row.payload)));
+        await report(env, { kind: "action:" + r.row.kind, summary: clip(r.row.summary) }, now);
         // Exécution réelle faite : une erreur de journalisation ne doit jamais devenir un faux échec.
         try { await finishAction(db, done, true, result, now); }
         catch (e) { console.error("jarvis: finishAction a échoué après exécution", done, e); return { text: `Fait : ${result} (journal non enregistré)`, executed: true }; }
