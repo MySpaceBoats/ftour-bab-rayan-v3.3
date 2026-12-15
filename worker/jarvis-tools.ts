@@ -9,7 +9,7 @@ import { queryDb, dbSchema } from "./jarvis-db";
 import { searchContacts } from "./wa-contacts";
 import { casablancaToMs, formatCasablanca } from "./pm-time";
 
-export type Actor = { phone: string; name: string; level: "member" | "admin" };
+export type Actor = { phone: string; name: string; level: "member" | "admin"; self?: boolean };
 
 const str = (d: string) => ({ type: "string", description: d });
 const num = (d: string) => ({ type: "number", description: d });
@@ -128,11 +128,13 @@ function buildTools(db: D1Like, actor: Actor, now: number, chat?: string): Tool[
         { name: "propose_action", description: "Propose une action (jamais exécutée ici) : elle ne s'exécute qu'après un « #mrjar oui » explicite de l'auteur ou d'un admin. Actions : day_set_open {day_number (jour N, entier ≥1), edition? (entier, défaut : édition courante), open (booléen)}, day_set_capacity {day_number, edition?, capacity (0-2000)}, site_pr {title, files:[{path, content}]} (admin), wa_send {to (jid connu, via wa_contacts_search), text (1-1000 car.)} (admin : un seul destinataire par action, envoi après confirmation).",
             parameters: obj({ kind: { type: "string", enum: Object.keys(ACTIONS) }, payload: { type: "object", description: "paramètres de l'action" } }, ["kind", "payload"]),
             run: async a => {
+                // Le résumé d'un wa_send contient le texte complet : jamais hors de la conversation du propriétaire avec lui-même (`self` posé par la route /inbox authentifiée seulement).
+                if (a.kind === "wa_send" && actor.self !== true) throw new Error("Envoi possible seulement depuis ta conversation avec toi-même");
                 const v = await validateAction(String(a.kind), a.payload, actor.level, db);
                 if (!v.ok) throw new Error(v.error);
                 const id = await proposeAction(db, { kind: String(a.kind), payload: v.payload, summary: v.summary, author: { phone: actor.phone, level: actor.level } }, now);
                 // Le serveur annonce lui-même le résumé canonique (le modèle ne le reformule pas).
-                const group = await store.getGroup(db);
+                const group = a.kind === "wa_send" ? (chat ? { jid: chat } : null) : await store.getGroup(db);
                 const ann = `Proposition #${id} : ${v.summary} — répondez « #mrjar oui ${id} » ou « #mrjar non ${id} » dans 10 minutes.`;
                 let announced = false;
                 if (group) { try { await store.enqueue(db, group.jid, ann, now); announced = true; } catch (e) { console.error("jarvis: annonce de la proposition impossible", id, e); } }

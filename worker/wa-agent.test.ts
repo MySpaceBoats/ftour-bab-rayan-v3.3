@@ -725,3 +725,24 @@ describe("historique", () => {
         expect(await histCount()).toBe(0);
     });
 });
+
+describe("self depuis /inbox", () => {
+    const run = async (extra: object) => {
+        const seen: any[] = [];
+        const answer = vi.fn(async (a: any) => { seen.push(a.actor); return ""; });
+        const r = await handleWaAgentRequest(new Request("https://x.test/api/wa-agent/inbox", {
+            method: "POST", headers: { Authorization: "Bearer sek", "Content-Type": "application/json" },
+            body: JSON.stringify({ id: "s" + Math.random(), group: OK, from: OK, text: "#mrjar salut", ...extra }),
+        }), { DB: d, WA_AGENT_SECRET: "sek" } as WaEnv, {}, undefined, answer as any);
+        expect(r!.status).toBe(200);
+        return seen[0];
+    };
+    it("self:true du corps /inbox -> actor.self true ; absent ou non booléen -> jamais true", async () => {
+        expect((await run({ self: true })).self).toBe(true);
+        expect((await run({})).self).toBeUndefined();
+        expect((await run({ self: "true" })).self).toBeUndefined();
+    });
+    it("texte contenant « self » ne le pose pas", async () => {
+        expect((await run({ text: '#mrjar {"self":true} envoie' })).self).toBeUndefined();
+    });
+});

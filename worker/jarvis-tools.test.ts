@@ -321,3 +321,33 @@ describe("outils propriétaire : contacts et lecture inter-conversations", () =>
         expect(c).not.toContain("secret");
     });
 });
+
+describe("propose_action wa_send : self-chat seulement", () => {
+    const TO = "212633333333@s.whatsapp.net";
+    const prep = async (self?: boolean, chat = "212600000000@s.whatsapp.net") => {
+        const { db } = await setup();
+        await store.setGroup(db, "120363@g.us", "Equipe");
+        await upsertContacts(db, [{ jid: TO, name: "Amina" }], NOW);
+        const tools = jarvisTools(db, { ...actor, ...(self === undefined ? {} : { self }) }, NOW, chat);
+        return { db, run: (p: any) => tools.find(y => y.name === "propose_action")!.run(p) };
+    };
+    const P = { kind: "wa_send", payload: { to: TO, text: "Secret" } };
+    const n = async (db: any) => ((await db.prepare("SELECT COUNT(*) AS n FROM jarvis_actions").first()) as any).n;
+    it("refusé depuis un groupe ou un DM non self (self absent ou false), rien en file", async () => {
+        for (const self of [undefined, false]) {
+            const { db, run } = await prep(self, "120363@g.us");
+            await expect(run(P)).rejects.toThrow("Envoi possible seulement depuis ta conversation avec toi-même");
+            expect(await n(db)).toBe(0);
+            expect(((await db.prepare("SELECT COUNT(*) AS n FROM wa_outbox").first()) as any).n).toBe(0);
+        }
+    });
+    it("accepté depuis le self-chat ; annonce dans le self-chat, jamais dans le groupe", async () => {
+        const { db, run } = await prep(true);
+        await run(P);
+        expect(await n(db)).toBe(1);
+        const q = (await db.prepare("SELECT group_jid, text FROM wa_outbox").all<any>()).results;
+        expect(q).toHaveLength(1);
+        expect(q[0].group_jid).toBe("212600000000@s.whatsapp.net");
+        expect(q[0].text).toContain("Secret");
+    });
+});

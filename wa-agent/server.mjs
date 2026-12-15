@@ -191,9 +191,9 @@ async function connect() {
       const r = classifyMessage({ type, m, ownJid, sent });
       if (r.action === 'buffer') pushContext(buffers, r.group, r.text);
       else if (r.action === 'inbox') {
-        const { id, group, from, text } = r.payload;
+        const { id, group, from, text, self } = r.payload;
         const isGroup = group.endsWith('@g.us'); // les conversations privées ne partent jamais vers le modèle : ni tampon ni contexte
-        try { await call('/inbox', 'POST', { id, group, from, text, context: isGroup ? takeContext(buffers, group) : [] }); } catch (e) { console.error('inbox :', e.message); }
+        try { await call('/inbox', 'POST', { id, group, from, text, ...(self === true ? { self: true } : {}), context: isGroup ? takeContext(buffers, group) : [] }); } catch (e) { console.error('inbox :', e.message); }
         if (isGroup) pushContext(buffers, group, text);
       }
     }

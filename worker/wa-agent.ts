@@ -13,7 +13,7 @@ import { cancelAction, claimForExecution, finishAction, pendingFor } from "./jar
 const dayMonth = (ms: number) => new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Casablanca", day: "2-digit", month: "2-digit" }).format(new Date(ms));
 
 export type WaEnv = { DB?: D1Like; WA_AGENT_SECRET?: string; WA_SESSION_KEY?: string; WA_DAILY_MAX?: string; AI?: { run(model: string, input: unknown): Promise<unknown> } } & JarvisEnv;
-type Inbound = { id: string; group: string; from: string; text: string; context?: string[] };
+type Inbound = { id: string; group: string; from: string; text: string; context?: string[]; self?: boolean };
 export type AnswerFn = (a: { actor: Actor; text: string; context: string[]; chat: string }) => Promise<string>;
 type WaitUntil = (p: Promise<unknown>) => void;
 
@@ -111,7 +111,7 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
     // Propriétaire seul : l'écriture exige admin ET numéro == celui de la ligne (échec fermé si inconnu). Un seul endroit ; tout l'aval lit actor.level.
     const linePhone = await store.getLinePhone(db);
     const isOwner = linePhone !== "" && normalizePhone(member.phone) === linePhone;
-    const actor: Actor = { phone: member.phone, name: member.name, level: isOwner && member.level === "admin" ? "admin" : "member" };
+    const actor: Actor = { phone: member.phone, name: member.name, level: isOwner && member.level === "admin" ? "admin" : "member", ...(m.self === true ? { self: true } : {}) };
     const conf = parseConfirmation(stripTag(m.text));
     const hc = parseHistoryCommand(stripTag(m.text));
     const run = (async () => {
@@ -200,7 +200,7 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
         if (route === "/inbox" && request.method === "POST") {
             if (![body.id, body.group, body.from, body.text].every(str)) return json({ error: "Champs invalides" }, 400);
             const answer: AnswerFn = answerOverride ?? (a => answerCommand(env, db, a, now));
-            return json({ result: await handleInbound(db, { id: body.id, group: body.group, from: body.from, text: body.text, context: boundContext(body.context) }, now, answer, waitUntil, { ...env, DB: db }) });
+            return json({ result: await handleInbound(db, { id: body.id, group: body.group, from: body.from, text: body.text, context: boundContext(body.context), self: body.self === true }, now, answer, waitUntil, { ...env, DB: db }) });
         }
         if (route === "/history-chats" && request.method === "GET") return json({ disabled: await disabledChats(db) });
         if (route === "/history" && request.method === "POST") {

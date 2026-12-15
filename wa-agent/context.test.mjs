@@ -306,3 +306,32 @@ test('contactEntries: exclusions et troncature', () => {
   assert.equal(contactEntries([{ id: '1@s.whatsapp.net', name: 'a'.repeat(300) }])[0].name.length, 120);
   assert.equal(contactEntries([{ id: '1@s.whatsapp.net:5@s.whatsapp.net' }])[0].name, '');
 });
+
+// ---- Self-chat sans balise ----
+const LID = '99999@lid';
+test('self-chat fromMe untagged -> inbox with tag prepended and self:true', () => {
+  const r = classifyMessage({ type: 'notify', m: dm({ key: { remoteJid: OWN, fromMe: true }, text: 'quoi de neuf' }), ownJid: OWN, sent: createSentMemory() });
+  assert.deepEqual(r, { action: 'inbox', payload: { id: 'A1', group: OWN, from: OWN, text: '#mrjar quoi de neuf', self: true } });
+});
+test('self-chat already tagged -> not double-tagged', () => {
+  const r = classifyMessage({ type: 'notify', m: dm({ key: { remoteJid: OWN, fromMe: true }, text: '#mrjar oui 3' }), ownJid: OWN, sent: createSentMemory() });
+  assert.equal(r.payload.text, '#mrjar oui 3'); assert.equal(r.payload.self, true);
+});
+test('self-chat via @lid + remoteJidAlt=ownJid -> inbox self', () => {
+  const r = classifyMessage({ type: 'notify', m: dm({ key: { remoteJid: LID, remoteJidAlt: OWN, fromMe: true }, text: 'salut' }), ownJid: OWN, sent: createSentMemory() });
+  assert.equal(r.action, 'inbox'); assert.equal(r.payload.self, true); assert.equal(r.payload.group, LID);
+});
+test('self-chat Jarvis echo (sent id or text) -> ignore', () => {
+  const s1 = createSentMemory(); s1.recordId('A1');
+  assert.equal(classifyMessage({ type: 'notify', m: dm({ key: { remoteJid: OWN, fromMe: true }, text: 'Présent.' }), ownJid: OWN, sent: s1 }).action, 'ignore');
+  const s2 = createSentMemory(); s2.recordText('Présent.');
+  assert.equal(classifyMessage({ type: 'notify', m: dm({ key: { remoteJid: OWN, fromMe: true, id: 'Z' }, text: 'Présent.' }), ownJid: OWN, sent: s2 }).action, 'ignore');
+});
+test('untagged fromMe in another chat or group stays ignored; tagged one has no self flag', () => {
+  assert.equal(classifyMessage({ type: 'notify', m: dm({ key: { fromMe: true }, text: 'salut' }), ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
+  assert.equal(classifyMessage({ type: 'notify', m: msg({ key: { fromMe: true }, text: 'salut' }), ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
+  assert.equal('self' in classifyMessage({ type: 'notify', m: msg({ key: { fromMe: true }, text: '#mrjar x' }), ownJid: OWN, sent: createSentMemory() }).payload, false);
+});
+test('self-chat third party (not fromMe) unchanged: untagged ignored', () => {
+  assert.equal(classifyMessage({ type: 'notify', m: dm({ key: { remoteJid: OWN }, text: 'salut' }), ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
+});
