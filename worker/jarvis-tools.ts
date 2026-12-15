@@ -9,6 +9,7 @@ import { queryDb, dbSchema } from "./jarvis-db";
 import { searchContacts, listContacts } from "./wa-contacts";
 import { casablancaToMs, formatCasablanca } from "./pm-time";
 import { cfStatus, emailLog, type ExtEnv } from "./jarvis-ext";
+import { tools as ghTools, type GhEnv } from "./superassistant-tools";
 
 export type Actor = { phone: string; name: string; level: "member" | "admin"; self?: boolean };
 
@@ -71,14 +72,15 @@ async function chiffres(db: D1Like, domaine: unknown, edition: unknown): Promise
 export const READ_ONLY_TOOLS: readonly string[] = ["notes_list", "tasks_list", "events_list", "reminders_list", "chiffres", "history_recent", "history_search"];
 
 /** Outils de lecture réservés au propriétaire (hors READ_ONLY_TOOLS : invisibles aux membres) ; ils lisent du contenu tiers (taint). */
-export const OWNER_READ_TOOLS: readonly string[] = ["wa_contacts_search", "wa_chats", "cf_status", "email_log"];
+export const GH_READ = ["list_files", "read_file", "search_code", "list_prs"];
+export const OWNER_READ_TOOLS: readonly string[] = ["wa_contacts_search", "wa_chats", "cf_status", "email_log", ...GH_READ.map(n => "gh_" + n)];
 
 export function jarvisTools(db: D1Like, actor: Actor, now: number, chat?: string, ext: ExtEnv = {}): Tool[] {
-    const all = buildTools(db, actor, now, chat);
+    const all = buildTools(db, actor, now, chat, ext);
     return actor.level === "admin" ? all : all.filter(t => READ_ONLY_TOOLS.includes(t.name));
 }
 
-function buildTools(db: D1Like, actor: Actor, now: number, chat?: string): Tool[] {
+function buildTools(db: D1Like, actor: Actor, now: number, chat?: string, ext: ExtEnv = {}): Tool[] {
     const who = actor.name || actor.phone;
     // Le chat est lié côté serveur (jamais un paramètre du modèle) : lecture limitée à la conversation courante.
     const OFF = "Historique désactivé pour cette conversation.";
@@ -181,5 +183,7 @@ function buildTools(db: D1Like, actor: Actor, now: number, chat?: string): Tool[
             run: async a => emailLog(ext, Number(a.limit) || 20) },
         { name: "chiffres", description: "Chiffres agrégés (comptes et montants, jamais de données personnelles). Exclut les statuts cancelled, canceled, rejected, refused, declined, failed, expired, no_show, absent (réservations, bénévoles, commandes) ; dons : seulement received. Avec une édition, les réservations sans date sont exclues ; sans édition, elles sont comptées.", parameters: obj({ domaine: { type: "string", enum: [...DOMAINES] }, edition: num("numéro d'édition, optionnel") }, ["domaine"]),
             run: async a => chiffres(db, a.domaine, a.edition) },
+        // Lecture seule des dépôts GitHub (paramètre repo : comptes de GITHUB_OWNERS) ; contenu tiers, donc taint.
+        ...ghTools(ext as GhEnv, false).filter(t => GH_READ.includes(t.name)).map(t => ({ ...t, name: "gh_" + t.name })),
     ];
 }

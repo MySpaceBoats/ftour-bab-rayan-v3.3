@@ -35,7 +35,7 @@ const keys = (v: unknown, out: string[] = []): string[] => {
 describe("jarvisTools", () => {
     it("expose exactement les outils attendus", async () => {
         const { tools } = await setup();
-        expect(tools.map(x => x.name).sort()).toEqual(["cf_status", "chiffres", "db_schema", "email_log", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
+        expect(tools.map(x => x.name).sort()).toEqual(["cf_status", "chiffres", "db_schema", "email_log", "event_add", "events_list", "gh_list_files", "gh_list_prs", "gh_read_file", "gh_search_code", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
     });
     it("note_add écrit avec author = actor.name", async () => {
         const { t, db } = await setup();
@@ -169,9 +169,9 @@ describe("jarvisTools", () => {
         await expect(t("propose_action").run({ kind: "day_set_open", payload: { day_number: 999, open: true } })).rejects.toThrow(/jour/);
         expect(((await db.prepare("SELECT COUNT(*) AS n FROM jarvis_actions").first()) as any).n).toBe(0);
     });
-    it("admin: 18 outils, écritures comprises", async () => {
+    it("admin: 22 outils, écritures comprises", async () => {
         const { tools } = await setup();
-        expect(tools.map(t => t.name).sort()).toEqual(["cf_status", "chiffres", "db_schema", "email_log", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
+        expect(tools.map(t => t.name).sort()).toEqual(["cf_status", "chiffres", "db_schema", "email_log", "event_add", "events_list", "gh_list_files", "gh_list_prs", "gh_read_file", "gh_search_code", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
     });
     it("query_db et db_schema : admin seulement", async () => {
         const { t, db } = await setup();
@@ -372,5 +372,15 @@ describe("propose_action wa_send : self-chat seulement", () => {
         expect(q).toHaveLength(1);
         expect(q[0].group_jid).toBe("212600000000@s.whatsapp.net");
         expect(q[0].text).toContain("Secret");
+    });
+});
+
+describe("outils GitHub en lecture", () => {
+    it("exposés aux admins avec repo, absents pour un membre", async () => {
+        const db = fakeWaDb();
+        const admin = jarvisTools(db, { name: "A", phone: "1", level: "admin" } as any, 0, undefined, { GITHUB_OWNERS: "MySpaceBoats", GITHUB_REPO: "MySpaceBoats/x" } as any).map(t => t.name);
+        expect(admin).toEqual(expect.arrayContaining(["gh_list_files", "gh_read_file", "gh_search_code", "gh_list_prs"]));
+        const member = jarvisTools(db, { name: "M", phone: "2", level: "member" } as any, 0).map(t => t.name);
+        expect(member.some(n => n.startsWith("gh_"))).toBe(false);
     });
 });
