@@ -1,4 +1,4 @@
-// Admin du module WhatsApp : GET /api/wa-admin (état, groupe, membres), POST {action} (group, member:add, member:remove, pause, test).
+// Admin du module WhatsApp : GET /api/wa-admin (état, groupe, membres), POST {action} (group, member:add, member:remove, pause, test, reconnect, reset).
 // Réservé aux admin / super_admin non démo. Aucune réponse ne contient la session ni un secret.
 import type { Env } from "./index";
 import { defaultAuth, isAdmin, type Auth } from "./admin-auth";
@@ -6,6 +6,7 @@ import { normalizePhone } from "./wa-core";
 import * as store from "./wa-store";
 import { listActions } from "./jarvis-actions";
 import { historySummary } from "./wa-history";
+import { restartWaAgent } from "./wa-container";
 
 
 const isStr = (v: unknown): v is string => typeof v === "string";
@@ -83,6 +84,10 @@ export async function handleWaAdminRequest(request: Request, env: Env, cors: Rec
                 const group = await store.getGroup(db);
                 if (!group) return json({ error: "Aucun groupe activé" }, 400);
                 await store.enqueue(db, group.jid, "Jarvis est connecté.", now);
+                return json({ ok: true });
+            }
+            case "reconnect": {
+                if ((await restartWaAgent(env)) === "skipped") return json({ error: "Conteneur non configuré" }, 400);
                 return json({ ok: true });
             }
             case "reset": {

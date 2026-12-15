@@ -157,4 +157,18 @@ describe("historique Jarvis", () => {
         expect(res.status).toBe(200);
         expect(((await res.json()) as any).history).toEqual([]);
     });
+
+    it("reconnect destroys then restarts the container", async () => {
+        const calls: string[] = [];
+        const stub = { destroy: async () => { calls.push("destroy"); }, fetch: async () => { calls.push("fetch"); return new Response("ok"); } };
+        const env = { DB: d, WA_AGENT: { get: () => stub, idFromName: () => "x" }, WA_AGENT_API: "u", WA_AGENT_SECRET: "s", WA_SESSION_KEY: "k" } as any;
+        const r = await handleWaAdminRequest(new Request("https://x.test/api/wa-admin", { method: "POST", body: JSON.stringify({ action: "reconnect" }) }), env, {}, async () => ({ role: "admin" }));
+        expect(r!.status).toBe(200);
+        expect(calls).toEqual(["destroy", "fetch"]);
+    });
+
+    it("reconnect is 400 when the container is not configured, 403 for a plain user", async () => {
+        expect((await post({ action: "reconnect" }))!.status).toBe(400);
+        expect((await post({ action: "reconnect" }, { role: "user" }))!.status).toBe(403);
+    });
 });

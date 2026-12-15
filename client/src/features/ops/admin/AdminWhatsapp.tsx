@@ -162,6 +162,7 @@ export default function AdminWhatsapp() {
                                     <img src={st.qr} alt="QR code WhatsApp à scanner avec le téléphone du numéro dédié" className="w-56 h-56 border rounded" />
                                 )}
                                 {st.status === "logged_out" && (
+                                    <Button variant="outline" disabled={busy} onClick={() => act({ action: "reconnect" }, "Reconnexion lancée, patiente environ 1 minute")}>Reconnecter</Button>
                                     <Button variant="destructive" disabled={busy} onClick={() => setConfirmReset(true)}>Réassocier le numéro (nouveau QR)</Button>
                                 )}
                                 <div className="flex flex-wrap gap-2">
