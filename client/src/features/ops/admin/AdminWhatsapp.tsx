@@ -162,7 +162,6 @@ export default function AdminWhatsapp() {
                                     <img src={st.qr} alt="QR code WhatsApp à scanner avec le téléphone du numéro dédié" className="w-56 h-56 border rounded" />
                                 )}
                                 {st.status === "logged_out" && (
-                                    <Button variant="outline" disabled={busy} onClick={() => act({ action: "reconnect" }, "Reconnexion lancée, patiente environ 1 minute")}>Reconnecter</Button>
                                     <Button variant="destructive" disabled={busy} onClick={() => setConfirmReset(true)}>Réassocier le numéro (nouveau QR)</Button>
                                 )}
                                 <div className="flex flex-wrap gap-2">
@@ -170,6 +169,7 @@ export default function AdminWhatsapp() {
                                         ? <Button variant="outline" disabled={busy} onClick={() => act({ action: "pause", hours: 0 }, "Envois repris")}>Reprendre</Button>
                                         : <Button variant="outline" disabled={busy} onClick={() => act({ action: "pause", hours: 6 }, "Envois en pause pour 6 h")}>Pause 6 h</Button>}
                                     <Button variant="outline" disabled={busy} onClick={() => act({ action: "test" }, "Test mis en file d'envoi")}>Envoyer un test</Button>
+                                    <Button variant="outline" disabled={busy} onClick={() => act({ action: "reconnect" }, "Reconnexion lancée, patiente environ 1 minute")}>Reconnecter</Button>
                                 </div>
                             </>
                         )}
