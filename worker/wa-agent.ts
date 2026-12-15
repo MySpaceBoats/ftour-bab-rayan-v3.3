@@ -244,7 +244,7 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
         }
         if (route === "/claim" && request.method === "POST") {
             const rows = await store.claimOutbox(db, now, 5, Number(env.WA_DAILY_MAX) || 0);
-            return json({ messages: rows.map(r => ({ id: r.id, group: r.group_jid, text: r.text, typingMs: typingMs(r.text) })), resync: await takeResync(db) });
+            return json({ messages: rows.map(r => ({ id: r.id, group: r.group_jid, text: r.text, typingMs: r.group_jid.endsWith("@g.us") ? typingMs(r.text) : 0 })), resync: await takeResync(db) });
         }
         if (route === "/sent" && request.method === "POST") {
             if (typeof body.id !== "number" || typeof body.ok !== "boolean") return json({ error: "Champs invalides" }, 400);

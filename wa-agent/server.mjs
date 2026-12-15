@@ -226,7 +226,7 @@ async function resyncContacts() {
 // ---- Envoi : file du Worker, toutes les 5 s ----
 async function loop() {
   for (;;) {
-    await wait(5_000);
+    await wait(1_500); // relève de la file d'envoi : 1,5 s (5 s avant) pour répondre vite, surtout au propriétaire
     await refreshHistoryChats();
     if (loggedOut || state.status !== 'connected') continue;
     try {
