@@ -9,7 +9,7 @@ export const PROTECTED_TABLES: readonly string[] = [
     "wa_state", "hub_login_tokens", "hub_sessions", "hub_account_tokens", "hub_credentials", "hub_auth_attempts",
     "t_reservation_payment_tokens", "t_qr_tokens", "t_feedback_campaign_recipients", "jarvis_actions",
     "t_payment_methods_config", "t_audit_logs", "pm_audit",
-    "wa_history", "wa_chat_history",
+    "wa_history", "wa_chat_history", "wa_contacts",
 ];
 const SENSITIVE = /password|token|secret|session|hash/i;
 const GUARD = new RegExp(`\\b(?:${PROTECTED_TABLES.join("|")})\\b|\\bsqlite_\\w+|\\bpragma_\\w+|\\w*(?:password|token|secret|session|hash)\\w*`, "i");

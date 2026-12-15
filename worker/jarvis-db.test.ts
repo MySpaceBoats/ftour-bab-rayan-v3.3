@@ -33,6 +33,7 @@ describe("queryDb", () => {
         "SELECT id FROM pm_audit",
         "SELECT id FROM wa_history",
         "SELECT id FROM wa_chat_history",
+        "SELECT jid FROM wa_contacts",
     ])("refuse %s", async sql => {
         await expect(queryDb(db, sql)).rejects.toThrow("protégée");
     });

@@ -6,7 +6,7 @@ const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof
 
 export function fakeWaDb(): D1Like {
     const sqlite = new DatabaseSync(":memory:");
-    for (const f of ["wa.sql", "pm.sql", "jarvis.sql", "wa-history.sql"]) {
+    for (const f of ["wa.sql", "pm.sql", "jarvis.sql", "wa-history.sql", "wa-contacts.sql"]) {
         const sql = readFileSync(new URL(`./d1/${f}`, import.meta.url), "utf8");
         sqlite.exec(sql);
         sqlite.exec(sql); // idempotent

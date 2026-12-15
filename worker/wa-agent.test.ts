@@ -84,6 +84,13 @@ describe("handleWaAgentRequest", () => {
             body: body === undefined ? undefined : JSON.stringify(body),
         });
 
+    it("POST /contacts: 401, 400, stores valid rows", async () => {
+        expect((await handleWaAgentRequest(req("/contacts", "POST", { contacts: [] }, "nope"), env(), {}))!.status).toBe(401);
+        expect((await handleWaAgentRequest(req("/contacts", "POST", {}), env(), {}))!.status).toBe(400);
+        const r = await handleWaAgentRequest(req("/contacts", "POST", { contacts: [{ jid: "a@s.whatsapp.net", name: "A" }, { name: "bad" }] }), env(), {});
+        expect(await r!.json()).toEqual({ stored: 1 });
+    });
+
     it("returns null for foreign paths", async () => {
         expect(await handleWaAgentRequest(new Request("https://x.test/api/other"), env(), {})).toBeNull();
     });
