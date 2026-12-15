@@ -76,7 +76,7 @@ export const READ_ONLY_TOOLS: readonly string[] = ["notes_list", "tasks_list", "
 
 /** Outils de lecture réservés au propriétaire (hors READ_ONLY_TOOLS : invisibles aux membres) ; ils lisent du contenu tiers (taint). */
 export const GH_READ = ["list_files", "read_file", "search_code", "list_prs", "list_runs"];
-export const OWNER_READ_TOOLS: readonly string[] = ["wa_contacts_search", "wa_chats", "cf_status", "cf_zones", "cf_dns_list", "cf_email_routing", "email_log", "mail_boxes", "mail_folders", "mail_list", "mail_read", "kb_search", "kb_repos", "files_list", "file_read", ...GH_READ.map(n => "gh_" + n)];
+export const OWNER_READ_TOOLS: readonly string[] = ["query_db", "db_schema", "wa_contacts_search", "wa_chats", "cf_status", "cf_zones", "cf_dns_list", "cf_email_routing", "email_log", "mail_boxes", "mail_folders", "mail_list", "mail_read", "kb_search", "kb_repos", "files_list", "file_read", ...GH_READ.map(n => "gh_" + n)];
 
 export function jarvisTools(db: D1Like, actor: Actor, now: number, chat?: string, ext: ExtEnv = {}): Tool[] {
     const all = buildTools(db, actor, now, chat, ext);

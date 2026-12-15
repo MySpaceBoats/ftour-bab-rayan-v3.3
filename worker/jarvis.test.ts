@@ -276,3 +276,16 @@ describe("commande longue en plusieurs messages", () => {
         } finally { vi.restoreAllMocks(); }
     });
 });
+
+describe("lectures multiples de la base", () => {
+    it("un second query_db reste permis après le premier (lecture, pas écriture)", async () => {
+        const db = fakeWaDb();
+        const q = (id: string) => ({ id, function: { name: "query_db", arguments: JSON.stringify({ sql: "SELECT count(*) FROM wa_inbox" }) } });
+        fetchMock
+            .mockResolvedValueOnce(reply({ content: "", tool_calls: [q("a"), q("b")] }))
+            .mockResolvedValueOnce(reply({ content: "ok" }));
+        await answerCommand(ENV, db, { actor, text: "#mrjar compte", context: [] }, NOW);
+        const tools = bodies(fetchMock)[1].messages.filter((m: any) => m.role === "tool");
+        expect(tools.some((m: any) => m.content.includes("écriture refusée") || m.content.includes("Écriture refusée"))).toBe(false);
+    });
+});
