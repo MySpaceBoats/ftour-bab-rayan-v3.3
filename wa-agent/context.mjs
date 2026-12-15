@@ -100,6 +100,32 @@ export function historyEntry({ type, m, ownJid, sent, disabledChats }) {
   return { id, chat, from, name: String(m.pushName ?? '').slice(0, 80), text, ts: toMillis(m.messageTimestamp) ?? Date.now() };
 }
 
+// Notes vocales : mêmes règles que historyEntry (chat, opt-out, interlocuteur, anti-boucle fromMe), sans texte. Plafonds durée/poids : 180 s, 4 Mo.
+export const AUDIO_MAX_SECONDS = 180, AUDIO_MAX_BYTES = 4_000_000;
+const num = (v) => (typeof v?.toNumber === 'function' ? v.toNumber() : Number(v)); // fileLength peut être un Long
+export function audioEntry({ type, m, ownJid, sent, disabledChats }) {
+  if (type !== 'notify') return null;
+  const a = m?.message?.audioMessage;
+  const chat = m?.key?.remoteJid ?? '';
+  const id = m?.key?.id;
+  if (!a || !id || disabledChats.has(chat)) return null;
+  const isGroup = chat.endsWith('@g.us');
+  const peer = isGroup ? '' : peerOf(m);
+  if (!isGroup && !peer) return null;
+  const seconds = a.seconds == null ? undefined : num(a.seconds);
+  if (seconds !== undefined && !(seconds <= AUDIO_MAX_SECONDS)) return null;
+  if (a.fileLength != null && !(num(a.fileLength) <= AUDIO_MAX_BYTES)) return null;
+  let from;
+  if (m.key.fromMe) {
+    if (!ownJid || sent.hasId(id)) return null;
+    from = ownJid;
+  } else if (isGroup) {
+    const alt = String(m.key.participantAlt ?? '');
+    from = alt.endsWith('@s.whatsapp.net') ? alt : m.key.participant ?? '';
+  } else from = peer;
+  return { id, chat, from, name: String(m.pushName ?? '').slice(0, 80), ts: toMillis(m.messageTimestamp) ?? Date.now(), fromMe: !!m.key.fromMe, seconds };
+}
+
 // messageTimestamp Baileys (secondes : number, string ou Long) -> ms ; null si absent/invalide.
 export function toMillis(t) {
   const secs = typeof t?.toNumber === 'function' ? t.toNumber() : Number(t);

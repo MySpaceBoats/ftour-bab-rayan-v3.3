@@ -5,12 +5,12 @@
 import http from 'node:http';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import makeWASocket, { Browsers, DisconnectReason, fetchLatestBaileysVersion, jidNormalizedUser, useMultiFileAuthState } from '@whiskeysockets/baileys';
+import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, jidNormalizedUser, useMultiFileAuthState } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { authSnapshot } from './auth-hash.mjs';
 import { deliverBatch } from './deliver.mjs';
-import { classifyMessage, createSentMemory, historyEntry, historySyncEntries, normalizeOwnJid, pushContext, sendRecorded, takeContext } from './context.mjs';
+import { AUDIO_MAX_BYTES, audioEntry, classifyMessage, createSentMemory, historyEntry, historySyncEntries, normalizeOwnJid, pushContext, sendRecorded, takeContext } from './context.mjs';
 
 const { API, SECRET } = process.env;
 const AUTH = '/tmp/wa-auth';
@@ -52,6 +52,23 @@ async function refreshHistoryChats() {
 // File de récupération du passé : un seul consommateur, 50 ms entre deux POST.
 const historyQueue = [];
 let draining = false;
+// Notes vocales : file mémoire bornée, traitée séquentiellement en arrière-plan (ne bloque pas les messages texte). Perte acceptée.
+const audioQueue = [];
+let audioDraining = false;
+async function drainAudio() {
+  if (audioDraining) return;
+  audioDraining = true;
+  try {
+    for (let job; (job = audioQueue.shift()); ) {
+      try {
+        const buf = await downloadMediaMessage(job.m, 'buffer', {}, { logger, reuploadRequest: job.update });
+        if (!buf?.length || buf.length > AUDIO_MAX_BYTES) { console.error('audio : taille refusée'); continue; }
+        await call('/audio', 'POST', { ...job.entry, audio: buf.toString('base64') });
+      } catch (e) { console.error('audio :', e.message); }
+    }
+  } finally { audioDraining = false; }
+}
+
 async function drainHistory() {
   if (draining) return;
   draining = true;
@@ -128,6 +145,11 @@ async function connect() {
     for (const m of messages) {
       const h = historyEntry({ type, m, ownJid, sent, disabledChats });
       if (h) { try { await call('/history', 'POST', h); } catch (e) { console.error('history :', e.message); } } // perte acceptée, pas de file
+      const au = audioEntry({ type, m, ownJid, sent, disabledChats });
+      if (au) {
+        if (audioQueue.length >= 20) console.error('audio : file pleine, vocal ignoré');
+        else { audioQueue.push({ m, entry: au, update: sock.updateMediaMessage }); drainAudio(); }
+      }
       const r = classifyMessage({ type, m, ownJid, sent });
       if (r.action === 'buffer') pushContext(buffers, r.group, r.text);
       else if (r.action === 'inbox') {

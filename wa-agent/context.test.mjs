@@ -248,3 +248,40 @@ test('historySyncEntries: private chat and others kept, order preserved', () => 
   assert.deepEqual(r.map((e) => e.id), ['A', 'D1', 'B']);
   assert.equal(r[1].from, '212622222222@s.whatsapp.net');
 });
+
+// ---- audioEntry (notes vocales) ----
+import { audioEntry } from './context.mjs';
+const au = (o = {}, a = {}) => audioEntry({
+  type: a.type ?? 'notify', ownJid: OWN, sent: a.sent ?? createSentMemory(), disabledChats: a.hc ?? HC,
+  m: { ...msg(o), messageTimestamp: 1_700_000_000, pushName: 'Sara', message: { audioMessage: { seconds: 12, fileLength: 50_000, ptt: true, ...o.audio } } },
+});
+test('audioEntry: valid voice note in group', () => {
+  assert.deepEqual(au(), { id: 'A1', chat: G, from: '212611111111@s.whatsapp.net', name: 'Sara', ts: 1_700_000_000_000, fromMe: false, seconds: 12 });
+});
+test('audioEntry: private chat uses peer; fromMe uses ownJid', () => {
+  const dm = au({ key: { remoteJid: '212622222222@s.whatsapp.net' } });
+  assert.equal(dm.from, '212622222222@s.whatsapp.net');
+  const me = au({ key: { fromMe: true } });
+  assert.equal(me.from, OWN); assert.equal(me.fromMe, true);
+});
+test('audioEntry: append / opt-out / no id -> null', () => {
+  assert.equal(au({}, { type: 'append' }), null);
+  assert.equal(au({}, { hc: new Set([G]) }), null);
+  assert.equal(au({ key: { id: undefined } }), null);
+  assert.equal(au({ key: { remoteJid: '555@lid' } }), null);
+});
+test('audioEntry: too long or too heavy -> null; boundaries ok', () => {
+  assert.equal(au({ audio: { seconds: 181 } }), null);
+  assert.equal(au({ audio: { fileLength: 4_000_001 } }), null);
+  assert.ok(au({ audio: { seconds: 180, fileLength: 4_000_000 } }));
+  assert.ok(au({ audio: { seconds: undefined, fileLength: undefined } }));
+  assert.equal(au({ audio: { fileLength: { toNumber: () => 9_000_000 } } }), null);
+});
+test('audioEntry: Jarvis own send (fromMe + sent.hasId) -> null; fromMe without ownJid -> null', () => {
+  const sent = createSentMemory(); sent.recordId('A1');
+  assert.equal(au({ key: { fromMe: true } }, { sent }), null);
+  assert.equal(audioEntry({ type: 'notify', ownJid: '', sent: createSentMemory(), disabledChats: HC, m: { ...msg({ key: { fromMe: true } }), message: { audioMessage: {} } } }), null);
+});
+test('audioEntry: text message -> null', () => {
+  assert.equal(audioEntry({ type: 'notify', ownJid: OWN, sent: createSentMemory(), disabledChats: HC, m: msg() }), null);
+});
