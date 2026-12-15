@@ -322,6 +322,24 @@ describe("outils propriétaire : contacts et lecture inter-conversations", () =>
     });
 });
 
+describe("wa_contacts_search sans query", () => {
+    const tool = (db: any, name: string, level: "admin" | "member") => jarvisTools(db, { phone: "212600000000", name: "Sara", level }, NOW).find(t => t.name === name)!;
+    it("liste les contacts récents d'abord, limite plafonnée à 50", async () => {
+        const db = fakeWaDb();
+        for (let i = 0; i < 60; i++) await upsertContacts(db, [{ jid: `${i}@s.whatsapp.net`, name: `C${i}`, phone: `2126${String(i).padStart(8, "0")}` }], NOW + i);
+        const dflt = String(await tool(db, "wa_contacts_search", "admin").run({})).split("\n");
+        expect(dflt).toHaveLength(30);
+        expect(dflt[0]).toBe("C59 · 59@s.whatsapp.net · 212600000059");
+        expect(String(await tool(db, "wa_contacts_search", "admin").run({ query: "  ", limit: 999 })).split("\n")).toHaveLength(50);
+        expect(String(await tool(db, "wa_contacts_search", "admin").run({ limit: 3 })).split("\n")).toHaveLength(3);
+    });
+    it("annuaire vide et invisible aux membres", async () => {
+        const db = fakeWaDb();
+        expect(await tool(db, "wa_contacts_search", "admin").run({})).toBe("Aucun contact trouvé.");
+        expect(jarvisTools(db, { phone: "1", name: "m", level: "member" }, NOW).map(t => t.name)).not.toContain("wa_contacts_search");
+    });
+});
+
 describe("propose_action wa_send : self-chat seulement", () => {
     const TO = "212633333333@s.whatsapp.net";
     const prep = async (self?: boolean, chat = "212600000000@s.whatsapp.net") => {

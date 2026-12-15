@@ -15,6 +15,39 @@ const inbox = async (db: ReturnType<typeof fakeWaDb>, n: number, ageMs = 1000) =
     for (let i = 0; i < n; i++) await recordInbox(db, { waId: `w${i}-${ageMs}`, groupJid: "g", phone: actor.phone, text: "#mrjar x" }, NOW - ageMs);
 };
 
+const BAR = "\uFF5C";
+const DSML = (name: string) => `<${BAR}DSML${BAR}tool_calls>\n<${BAR}DSML${BAR}invoke name="${name}">\n\n</${BAR}DSML${BAR}invoke>\n</${BAR}DSML${BAR}tool_calls>`;
+const SAFE = "Je n'ai pas réussi à traiter la demande, reformule s'il te plaît.";
+
+describe("balises d'outil écrites en texte (DSML)", () => {
+    it("outil connu : exécuté une fois, jamais de DSML dans la réponse", async () => {
+        fetchMock
+            .mockResolvedValueOnce(reply({ content: DSML("db_schema") }))
+            .mockResolvedValueOnce(reply({ content: "Voici les tables." }));
+        const out = await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar Liste l'annuaire", context: [] }, NOW);
+        expect(out).toBe("Voici les tables.");
+        const tm = bodies(fetchMock)[1].messages.filter((m: any) => m.role === "tool");
+        expect(tm).toHaveLength(1);
+        expect(JSON.stringify(bodies(fetchMock)[1].messages)).not.toContain("DSML");
+    });
+    it("outil inconnu : un rappel puis message sûr", async () => {
+        fetchMock.mockImplementation(async () => reply({ content: DSML("rm_rf") }));
+        const out = await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar x", context: [] }, NOW);
+        expect(out).toBe(SAFE);
+        expect(out).not.toContain("DSML");
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+    it("outil inconnu puis réponse propre au retry", async () => {
+        fetchMock.mockResolvedValueOnce(reply({ content: DSML("rm_rf") })).mockResolvedValueOnce(reply({ content: "Ok." }));
+        expect(await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar x", context: [] }, NOW)).toBe("Ok.");
+    });
+    it("membre : outil admin en DSML refusé, pas exécuté", async () => {
+        const member = { phone: "212611111111", name: "Ali", level: "member" as const };
+        fetchMock.mockImplementation(async () => reply({ content: DSML("db_schema") }));
+        expect(await answerCommand(ENV, fakeWaDb(), { actor: member, text: "#mrjar x", context: [] }, NOW)).toBe(SAFE);
+    });
+});
+
 describe("answerCommand", () => {
     it("renvoie la réponse directe du modèle", async () => {
         fetchMock.mockResolvedValue(reply({ content: "Bonjour Sara" }));

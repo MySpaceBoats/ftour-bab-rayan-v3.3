@@ -47,3 +47,9 @@ export async function knownJid(db: D1Like, jid: string): Promise<{ jid: string; 
     const h = await db.prepare("SELECT 1 AS x FROM wa_history WHERE chat_jid=? LIMIT 1").bind(jid).first();
     return h ? { jid, name: "", kind: jid.endsWith("@g.us") ? "group" : "contact" } : null;
 }
+
+/** Liste des contacts les plus récemment mis à jour d'abord (annuaire sans requête). */
+export async function listContacts(db: D1Like, limit = 30): Promise<Contact[]> {
+    const n = Math.max(1, Math.min(Math.trunc(Number(limit)) || 30, 50));
+    return (await db.prepare("SELECT jid, name, phone, kind FROM wa_contacts ORDER BY updated_at DESC, jid LIMIT ?").bind(n).all<Contact>()).results;
+}
