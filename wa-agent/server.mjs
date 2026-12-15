@@ -89,7 +89,9 @@ setInterval(pushAuth, 30_000);
 async function connect() {
   const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH);
   const { version } = await fetchLatestBaileysVersion();
-  sock = makeWASocket({ version, auth, logger, browser: Browsers.macOS('Desktop'), markOnlineOnConnect: false, syncFullHistory: true });
+  // Historique complet + navigateur « Desktop » seulement à un nouveau jumelage : changer l'identité d'une session déjà jumelée casse la reconnexion.
+  const pairing = !auth.creds?.registered;
+  sock = makeWASocket({ version, auth, logger, browser: Browsers.macOS(pairing ? 'Desktop' : 'Chrome'), markOnlineOnConnect: false, syncFullHistory: pairing });
   sock.ev.on('creds.update', async () => { await saveCreds(); schedulePush(); });
   sock.ev.on('connection.update', async (u) => {
     if (u.qr) await pushState({ status: 'qr', qr: await QRCode.toDataURL(u.qr, { margin: 1, width: 280 }), phone: null });
@@ -101,6 +103,7 @@ async function connect() {
     }
     if (u.connection === 'close') {
       const code = u.lastDisconnect?.error?.output?.statusCode;
+      log('fermeture, code', code);
       if (code === DisconnectReason.loggedOut) {
         loggedOut = true;
         for (let i = 0; i < 5; i++) {
