@@ -23,7 +23,7 @@ invocation_logs = true
 #   (every day at 00:05 Casablanca time, UTC+1 during Ramadan = 23:05 UTC)
 # "*/5 * * * *": keep the WhatsApp container awake (worker/wa-container.ts)
 [triggers]
-crons = ["5 23 * * *", "*/5 * * * *"]
+crons = ["5 23 * * *", "* * * * *"]
 
 # Gallery: D1 (rows) + R2 (images)
 [[d1_databases]]
