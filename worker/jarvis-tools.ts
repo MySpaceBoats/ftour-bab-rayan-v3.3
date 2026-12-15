@@ -125,7 +125,7 @@ function buildTools(db: D1Like, actor: Actor, now: number, chat?: string): Tool[
                 if (!Number.isInteger(id) || !(await cancelReminder(db, id, who))) throw new Error("Rappel introuvable ou déjà traité");
                 return { ok: true };
             } },
-        { name: "propose_action", description: "Propose une action (jamais exécutée ici) : elle ne s'exécute qu'après un « #mrjar oui » explicite de l'auteur ou d'un admin. Actions : day_set_open {day_number (jour N, entier ≥1), edition? (entier, défaut : édition courante), open (booléen)}, day_set_capacity {day_number, edition?, capacity (0-2000)}, site_pr {title, files:[{path, content}]} (admin).",
+        { name: "propose_action", description: "Propose une action (jamais exécutée ici) : elle ne s'exécute qu'après un « #mrjar oui » explicite de l'auteur ou d'un admin. Actions : day_set_open {day_number (jour N, entier ≥1), edition? (entier, défaut : édition courante), open (booléen)}, day_set_capacity {day_number, edition?, capacity (0-2000)}, site_pr {title, files:[{path, content}]} (admin), wa_send {to (jid connu, via wa_contacts_search), text (1-1000 car.)} (admin : un seul destinataire par action, envoi après confirmation).",
             parameters: obj({ kind: { type: "string", enum: Object.keys(ACTIONS) }, payload: { type: "object", description: "paramètres de l'action" } }, ["kind", "payload"]),
             run: async a => {
                 const v = await validateAction(String(a.kind), a.payload, actor.level, db);

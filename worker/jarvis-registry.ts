@@ -1,6 +1,8 @@
 // Registre FERMÉ des actions que Jarvis peut proposer puis exécuter après « OUI ». Rien d'autre n'est exécutable.
 import type { D1Like } from "./gallery-d1";
 import { activeEdition } from "./editions-d1";
+import { knownJid } from "./wa-contacts";
+import { enqueue } from "./wa-store";
 import { READ_DENY, WRITE_DENY, tools, type GhEnv } from "./superassistant-tools";
 
 type Valid = { ok: true; payload: Record<string, unknown>; summary: string } | { ok: false; error: string };
@@ -69,6 +71,11 @@ const dayDef = (check: (o: Record<string, unknown>) => string | null, col: "is_o
     },
 });
 
+/** Ajoutée côté serveur à l'envoi (jamais dans le texte validé), sans le tag #mrjar : il ferait écho dans le conteneur. */
+export const WA_SIGNATURE = "\n— envoyé par Jarvis, assistant de Reda";
+const TRIGGER = /#mrjar|hey\s+jarvis/i;
+const label = (s: string) => s.replace(/[\u0000-\u001f*_~`]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+
 export const ACTIONS: Record<string, ActionDef> = {
     day_set_open: dayDef(
         o => (typeof o.open === "boolean" ? null : "open doit être booléen"),
@@ -113,6 +120,28 @@ export const ACTIONS: Record<string, ActionDef> = {
             const out = String(await call("open_pr", { title, head: branch, body: `Proposée par Jarvis (WhatsApp), validée par OUI.` }));
             return out.match(/https:\/\/\S+/)?.[0] ?? out;
         },
+    },
+};
+
+ACTIONS.wa_send = {
+    minLevel: "admin",
+    async validate(payload, db) {
+        const o = obj(payload);
+        if (!o || typeof o.to !== "string" || !o.to.trim() || o.to.length > 120) return bad("destinataire (jid) invalide");
+        if (typeof o.text !== "string" || !o.text.trim() || o.text.length > 1000) return bad("texte : 1 à 1000 caractères");
+        if (TRIGGER.test(o.text)) return bad("texte : le tag #mrjar / « hey jarvis » est interdit");
+        const k = await knownJid(db, o.to);
+        if (!k) return bad("destinataire inconnu : résous-le d'abord avec wa_contacts_search");
+        const who = label(k.name) || k.jid;
+        return { ok: true, payload: { to: k.jid, text: o.text }, summary: `Envoyer à ${who} (${k.jid}) : « ${o.text} »` };
+    },
+    async run(env, payload) {
+        const v = await ACTIONS.wa_send.validate(payload, env.DB);
+        if (!v.ok) throw new Error(v.error);
+        const { to, text } = v.payload as { to: string; text: string };
+        await enqueue(env.DB, to, text + WA_SIGNATURE, Date.now());
+        const k = await knownJid(env.DB, to);
+        return `Message mis en file pour ${label(k?.name ?? "") || to}`;
     },
 };
 

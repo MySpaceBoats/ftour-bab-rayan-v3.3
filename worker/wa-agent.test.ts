@@ -229,6 +229,16 @@ describe("confirmation oui/non", () => {
         await s.saveState(d, { status: "connected", phone: SARA.phone }); // Sara = propriétaire de la ligne
     });
 
+    it("wa_send : confirmation « oui N » met texte + signature en file vers le jid du contact", async () => {
+        const to = "212633333333@s.whatsapp.net";
+        await d.prepare("INSERT INTO wa_contacts(jid, name, phone, kind, updated_at) VALUES (?, 'Amina', '212633333333', 'contact', 1)").bind(to).run();
+        const id = await proposeAction(d, { kind: "wa_send", payload: { to, text: "Salut" }, summary: "Envoyer à Amina", author: SARA }, NOW);
+        await say(SARA.phone, `#mrjar oui ${id}`, NOW + 1000, { DB: d }, noModel());
+        const rows = (await d.prepare("SELECT group_jid, text FROM wa_outbox WHERE group_jid=?").bind(to).all<{ group_jid: string; text: string }>()).results;
+        expect(rows).toEqual([{ group_jid: to, text: "Salut\n— envoyé par Jarvis, assistant de Reda" }]);
+        expect(await status(id)).toMatchObject({ status: "done", result: "Message mis en file pour Amina" });
+    });
+
     it("l'auteur confirme: exécuté une fois, Fait une seule fois, puis Aucune action en attente", async () => {
         const id = await propose(SARA);
         const answer = noModel(), fetchSpy = vi.fn();

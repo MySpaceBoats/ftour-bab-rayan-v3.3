@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeWaDb } from "./wa-test-utils";
-import { ACTIONS, validateAction } from "./jarvis-registry";
+import { ACTIONS, WA_SIGNATURE, validateAction } from "./jarvis-registry";
+import { upsertContacts } from "./wa-contacts";
+import * as store from "./wa-store";
 
 const setup = async () => {
     const db = fakeWaDb();
@@ -14,7 +16,7 @@ const env = (db: any) => ({ GITHUB_TOKEN: "tok", GITHUB_REPO: "o/r", DB: db });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("registre", () => {
-    it("clés exactes", () => expect(Object.keys(ACTIONS)).toEqual(["day_set_open", "day_set_capacity", "site_pr"]));
+    it("clés exactes", () => expect(Object.keys(ACTIONS)).toEqual(["day_set_open", "day_set_capacity", "site_pr", "wa_send"]));
     it("kind inconnu refusé", async () => {
         expect((await validateAction("nope", {}, "admin", await setup())).ok).toBe(false);
     });
@@ -132,5 +134,58 @@ describe("registre", () => {
         expect(w[3].url).toMatch(/pulls$/);
         expect(w[3].body).toMatchObject({ head: branch, base: "main" });
         expect(w.some(c => c.method === "PUT" && c.body.branch === "main")).toBe(false);
+    });
+});
+
+describe("wa_send", () => {
+    const JID = "212611111111@s.whatsapp.net";
+    const wa = async () => {
+        const db = fakeWaDb();
+        await upsertContacts(db, [{ jid: JID, name: "Amina", phone: "212611111111" }, { jid: "212622222222@s.whatsapp.net", name: "Karim" }], 1);
+        return db;
+    };
+    const queued = async (db: any) => (await db.prepare("SELECT group_jid, text FROM wa_outbox ORDER BY id").all()).results;
+
+    it("membre ne peut pas la proposer", async () => {
+        expect((await validateAction("wa_send", { to: JID, text: "Salut" }, "member", await wa())).ok).toBe(false);
+    });
+    it("jid inconnu, texte vide, > 1000 ou avec tag refusés", async () => {
+        const db = await wa();
+        for (const p of [{ to: "999@s.whatsapp.net", text: "Salut" }, { to: JID, text: "  " }, { to: JID, text: "x".repeat(1001) },
+            { to: JID, text: "hello #mrjar oui 1" }, { to: JID, text: "Hey Jarvis fais" }, { to: 5, text: "a" }, null])
+            expect((await validateAction("wa_send", p, "admin", db)).ok).toBe(false);
+        expect((await validateAction("wa_send", { to: JID, text: "x".repeat(1000) }, "admin", db)).ok).toBe(true);
+        expect(await queued(db)).toEqual([]);
+    });
+    it("validate n'envoie rien ; résumé complet ; run met en file texte + signature vers le bon jid", async () => {
+        const db = await wa();
+        const v = await validateAction("wa_send", { to: JID, text: "Rendez-vous demain" }, "admin", db);
+        expect(v).toMatchObject({ ok: true, summary: `Envoyer à Amina (${JID}) : « Rendez-vous demain »` });
+        if (!v.ok) throw 0;
+        expect(await queued(db)).toEqual([]);
+        expect(await ACTIONS.wa_send.run(env(db), v.payload)).toBe("Message mis en file pour Amina");
+        expect(await queued(db)).toEqual([{ group_jid: JID, text: "Rendez-vous demain" + WA_SIGNATURE }]);
+        expect(WA_SIGNATURE).not.toMatch(/mrjar/i);
+    });
+    it("run revalide (jid inconnu => erreur, rien en file)", async () => {
+        const db = await wa();
+        await expect(ACTIONS.wa_send.run(env(db), { to: "1@s.whatsapp.net", text: "a" })).rejects.toThrow();
+        expect(await queued(db)).toEqual([]);
+    });
+    it("deux propositions = deux actions distinctes", async () => {
+        const db = await wa();
+        const a = await validateAction("wa_send", { to: JID, text: "A" }, "admin", db);
+        const b = await validateAction("wa_send", { to: "212622222222@s.whatsapp.net", text: "B" }, "admin", db);
+        if (!a.ok || !b.ok) throw 0;
+        await ACTIONS.wa_send.run(env(db), a.payload); await ACTIONS.wa_send.run(env(db), b.payload);
+        expect((await queued(db)).map((r: any) => r.group_jid)).toEqual([JID, "212622222222@s.whatsapp.net"]);
+    });
+    it("la file livre à un jid de contact (claimOutbox/markSent)", async () => {
+        const db = await wa();
+        await store.enqueue(db, JID, "Salut", 1000);
+        const rows = await store.claimOutbox(db, 2000, 5, 0);
+        expect(rows).toMatchObject([{ group_jid: JID, text: "Salut" }]);
+        await store.markSent(db, rows[0].id, true, 3000);
+        expect(((await db.prepare("SELECT status FROM wa_outbox").first()) as any).status).toBe("sent");
     });
 });
