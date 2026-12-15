@@ -90,7 +90,7 @@ async function connect() {
   const { state: auth, saveCreds } = await useMultiFileAuthState(AUTH);
   const { version } = await fetchLatestBaileysVersion();
   // Historique complet + navigateur « Desktop » seulement à un nouveau jumelage : changer l'identité d'une session déjà jumelée casse la reconnexion.
-  const pairing = !auth.creds?.registered;
+  const pairing = !auth.creds?.me; // ponytail: `registered` reste faux pour une session liée par QR ; `me` est posé au jumelage
   sock = makeWASocket({ version, auth, logger, browser: Browsers.macOS(pairing ? 'Desktop' : 'Chrome'), markOnlineOnConnect: false, syncFullHistory: pairing });
   sock.ev.on('creds.update', async () => { await saveCreds(); schedulePush(); });
   sock.ev.on('connection.update', async (u) => {
