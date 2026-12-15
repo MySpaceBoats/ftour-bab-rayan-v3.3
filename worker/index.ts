@@ -58,6 +58,8 @@ export interface Env {
   /** WhatsApp container (Durable Object namespace) and public Worker origin the agent calls back. */
   WA_AGENT?: DurableObjectNamespace;
   WA_AGENT_API?: string;
+  /** Workers AI (Whisper) : transcription des vocaux WhatsApp. Absent : /audio répond ignored. */
+  AI?: Ai;
 }
 
 import type { D1Like, R2Like } from './gallery-d1';

@@ -6,11 +6,12 @@ import type { Actor } from "./jarvis-tools";
 import type { GhEnv } from "./superassistant-tools";
 import { chatStatus, disableChat, enableChat, disabledChats, parseHistoryCommand, recordHistory } from "./wa-history";
 import { ACTIONS } from "./jarvis-registry";
+import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, base64Bytes, spokenTrigger, transcribe } from "./wa-audio";
 import { cancelAction, claimForExecution, finishAction, pendingFor } from "./jarvis-actions";
 
 const dayMonth = (ms: number) => new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Casablanca", day: "2-digit", month: "2-digit" }).format(new Date(ms));
 
-export type WaEnv = { DB?: D1Like; WA_AGENT_SECRET?: string; WA_SESSION_KEY?: string; WA_DAILY_MAX?: string } & JarvisEnv;
+export type WaEnv = { DB?: D1Like; WA_AGENT_SECRET?: string; WA_SESSION_KEY?: string; WA_DAILY_MAX?: string; AI?: { run(model: string, input: unknown): Promise<unknown> } } & JarvisEnv;
 type Inbound = { id: string; group: string; from: string; text: string; context?: string[] };
 export type AnswerFn = (a: { actor: Actor; text: string; context: string[]; chat: string }) => Promise<string>;
 type WaitUntil = (p: Promise<unknown>) => void;
@@ -210,6 +211,30 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
             const name = member?.name ?? "~" + ((str(body.name) && body.name.trim() ? body.name.trim().slice(0, 80) : phone) || "inconnu");
             const ts = Number.isFinite(body.ts) ? body.ts : now;
             return json({ result: (await recordHistory(db, { id: body.id, chat: body.chat, phone, name, text: body.text, ts }, now)) ? "stored" : "ignored" });
+        }
+        if (route === "/audio" && request.method === "POST") {
+            if (![body.id, body.chat, body.audio].every(str)) return json({ error: "Champs invalides" }, 400);
+            const ignored = () => json({ result: "ignored", triggered: false });
+            if (!env.AI || (Number.isFinite(body.seconds) && body.seconds > MAX_AUDIO_SECONDS) || base64Bytes(body.audio) > MAX_AUDIO_BYTES) return ignored();
+            const t = await transcribe(env.AI, body.audio);
+            if (!t) return ignored();
+            const linePhone = await store.getLinePhone(db);
+            const from = str(body.from) && body.from ? body.from : body.fromMe === true && linePhone ? linePhone + "@s.whatsapp.net" : "";
+            const phone = phoneFromJid(from);
+            const member = phone ? await store.memberByPhone(db, phone) : null;
+            const name = member?.name ?? "~" + ((str(body.name) && body.name.trim() ? body.name.trim().slice(0, 80) : phone) || "inconnu");
+            const ts = Number.isFinite(body.ts) ? body.ts : now;
+            // Une commande d'historique parlée n'est jamais stockée (comme /history) mais reste exécutée.
+            const cmd = t.replace(/^\s*(?:hey\s+jarvis|mr\.?\s*jarvis|mister\s+jarvis|mr\.?\s*jar|jarvis)\b[\s,:]*/i, "");
+            const isCmd = parseHistoryCommand(cmd) !== null;
+            const stored = !isCmd && await recordHistory(db, { id: body.id, chat: body.chat, phone, name, text: "🎤 " + t, ts }, now);
+            // Non-membre : jamais transmis à handleInbound (il y enfilerait un refus).
+            const triggered = !!member && spokenTrigger(t);
+            if (triggered) {
+                const answer: AnswerFn = answerOverride ?? (a => answerCommand(env, db, a, now));
+                await handleInbound(db, { id: body.id, group: body.chat, from, text: "#mrjar " + (isCmd ? cmd : t), context: [] }, now, answer, waitUntil, { ...env, DB: db });
+            }
+            return json({ result: stored ? "stored" : "ignored", triggered });
         }
         if (route === "/claim" && request.method === "POST") {
             const rows = await store.claimOutbox(db, now, 5, Number(env.WA_DAILY_MAX) || 0);

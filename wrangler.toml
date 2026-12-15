@@ -75,6 +75,10 @@ class_name = "WaAgent"
 tag = "v3"
 new_sqlite_classes = ["WaAgent"]
 
+# Workers AI (transcription des vocaux WhatsApp)
+[ai]
+binding = "AI"
+
 # ---- Staging: gallery on D1 + R2 ----
 [env.staging]
 name = "ftour-bab-rayan-staging"
