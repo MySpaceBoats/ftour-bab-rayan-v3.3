@@ -96,7 +96,34 @@ async function effectiveBudget(env: JarvisEnv, db: D1Like, already: number, now:
 const DAILY_STOP = (env: JarvisEnv) => `Plafond quotidien de ${dailyCap(env)} $ atteint : je ne fais plus d'appel au modèle aujourd'hui (réinitialisé à minuit, heure de Casablanca).`;
 const HIT = (st: AgentState) => (st.budgetHit ? `\n\n(Budget de ${st.budget} $ atteint : réponse partielle. Redemande pour continuer.)` : "");
 const RAS = /^\s*RAS\b/i;
-const ensureJobs = (db: D1Like) => db.prepare("CREATE TABLE IF NOT EXISTS jv_job (id INTEGER PRIMARY KEY AUTOINCREMENT, state TEXT NOT NULL, created_at INTEGER NOT NULL)").run();
+const jobsReady = new WeakSet<object>();
+/** jv_job : lease_until = bail du worker en cours (un crash le laisse expirer, le cron reprend), attempts = tentatives, dead = file des échecs définitifs. */
+async function ensureJobs(db: D1Like): Promise<void> {
+    if (jobsReady.has(db)) return;
+    await db.prepare("CREATE TABLE IF NOT EXISTS jv_job (id INTEGER PRIMARY KEY AUTOINCREMENT, state TEXT NOT NULL, created_at INTEGER NOT NULL, lease_until INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, dead INTEGER NOT NULL DEFAULT 0)").run();
+    for (const col of ["lease_until INTEGER NOT NULL DEFAULT 0", "attempts INTEGER NOT NULL DEFAULT 0", "dead INTEGER NOT NULL DEFAULT 0"]) {
+        try { await db.prepare("ALTER TABLE jv_job ADD COLUMN " + col).run(); } catch { /* colonne déjà là */ }
+    }
+    await db.prepare("CREATE TABLE IF NOT EXISTS jv_cmd (wa_id TEXT PRIMARY KEY, chat TEXT NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL)").run();
+    jobsReady.add(db);
+}
+const LEASE_MS = 180_000, RETRY_MS = 30_000, MAX_ATTEMPTS = 3, CMD_STALE_MS = 90_000;
+
+/** Commande directe en cours : si le Worker est tué avant la réponse, la ligne reste et recoverCommands prévient l'utilisateur (jamais de perte silencieuse). */
+export async function trackCommand(db: D1Like, waId: string, chat: string, text: string, now: number): Promise<void> {
+    try { await ensureJobs(db); await db.prepare("INSERT OR REPLACE INTO jv_cmd(wa_id, chat, text, created_at) VALUES (?, ?, ?, ?)").bind(waId, chat, text.slice(0, 300), now).run(); } catch (e) { console.error("jarvis: trackCommand", e); }
+}
+export async function untrackCommand(db: D1Like, waId: string): Promise<void> {
+    try { await db.prepare("DELETE FROM jv_cmd WHERE wa_id=?").bind(waId).run(); } catch (e) { console.error("jarvis: untrackCommand", e); }
+}
+/** Cron : commandes sans réponse depuis plus de 90 s => message d'excuse, pas de ré-exécution automatique (évite les doubles actions). */
+export async function recoverCommands(db: D1Like, now: number): Promise<number> {
+    await ensureJobs(db);
+    const rows = (await db.prepare("DELETE FROM jv_cmd WHERE created_at <= ? RETURNING chat, text").bind(now - CMD_STALE_MS).all<{ chat: string; text: string }>()).results;
+    for (const r of rows) await enqueue(db, r.chat, `Ta demande n'a pas abouti (interruption de mon côté) : « ${neutralizeTag(r.text).slice(0, 80)} ». Redemande-la, s'il te plaît.`, now);
+    return rows.length;
+}
+
 async function park(db: D1Like, j: Job, now: number): Promise<boolean> {
     const state = JSON.stringify(j);
     if (state.length > 900_000) return false; // ponytail: limite de ligne D1, pas de découpage
@@ -105,27 +132,36 @@ async function park(db: D1Like, j: Job, now: number): Promise<boolean> {
     return true;
 }
 
-/** Cron (chaque minute) : reprend la plus ancienne commande en pause, envoie la réponse finale ou la remet en pause. Retourne 1 si une tranche a tourné. */
+/** Cron (chaque minute) : reprend la plus ancienne commande en pause (bail), la termine ou la remet en pause ; une erreur la rejoue (3 tentatives) puis l'envoie en file des échecs. Retourne 1 si une tranche a tourné. */
 export async function resumeJob(env: JarvisEnv, db: D1Like, now: number): Promise<number> {
     if (!env.OPENROUTER_API_KEY) return 0;
     await ensureJobs(db);
-    const row = await db.prepare("DELETE FROM jv_job WHERE id = (SELECT MIN(id) FROM jv_job) RETURNING state").first<{ state: string }>();
+    // File des échecs : au-delà de MAX_ATTEMPTS, une seule excuse puis la ligne est conservée (dead=1) pour l'audit.
+    const dead = await db.prepare("UPDATE jv_job SET dead=1 WHERE dead=0 AND attempts>=? AND lease_until<=? RETURNING state").bind(MAX_ATTEMPTS, now).first<{ state: string }>();
+    if (dead) { const d: Job = JSON.parse(dead.state); await enqueue(db, d.chat, (d.prefix ?? "") + "Je n'ai pas pu terminer cette demande après plusieurs tentatives. Redemande-la plus précisément.", now); }
+    const row = await db.prepare("UPDATE jv_job SET lease_until=?, attempts=attempts+1 WHERE id=(SELECT id FROM jv_job WHERE dead=0 AND lease_until<=? AND attempts<? ORDER BY id LIMIT 1) RETURNING id, state").bind(now + LEASE_MS, now, MAX_ATTEMPTS).first<{ id: number; state: string }>();
     if (!row) return 0;
     const j: Job = JSON.parse(row.state);
-    const budget = await effectiveBudget(env, db, j.spent ?? 0, now);
+    const done = () => db.prepare("DELETE FROM jv_job WHERE id=?").bind(row.id).run();
     const say = (t: string) => enqueue(db, j.chat, (j.prefix ?? "") + neutralizeTag(t).slice(0, LIMIT.out), now);
-    if (budget === null) { await say(DAILY_STOP(env)); return 1; }
+    const budget = await effectiveBudget(env, db, j.spent ?? 0, now);
+    if (budget === null) { await say(DAILY_STOP(env)); await done(); return 1; }
     try {
         const st: AgentState = { deadline: Date.now() + CRON_SLICE_MS, msgs: j.msgs, step: j.step, budget: budget ?? undefined, spent: j.spent }, flags = { tainted: j.tainted };
         const out = await runAgent([providerOf(env)], "", [], limited(jarvisTools(db, j.actor, now, j.chat, env), flags), MAX_STEPS, st);
         await addSpend(db, (st.spent ?? 0) - (j.spent ?? 0), now);
-        if (st.pending) {
-            if (j.slices < MAX_SLICES && await park(db, { ...j, msgs: st.msgs!, step: st.step!, tainted: flags.tainted, slices: j.slices + 1, spent: st.spent }, now)) return 1;
+        if (st.failed) throw new Error("aucun modèle n'a répondu"); // panne passagère : la reprise sera rejouée
+        if (st.pending && j.slices < MAX_SLICES) {
+            const state = JSON.stringify({ ...j, msgs: st.msgs!, step: st.step!, tainted: flags.tainted, slices: j.slices + 1, spent: st.spent });
+            if (state.length <= 900_000) { await db.prepare("UPDATE jv_job SET state=?, lease_until=0, attempts=0 WHERE id=?").bind(state, row.id).run(); return 1; }
             await say(GIVE_UP);
-        } else if (!(j.watch && RAS.test(out ?? ""))) await say((out || FALLBACK) + HIT(st));
+        } else if (st.pending) await say(GIVE_UP);
+        else if (!(j.watch && RAS.test(out ?? ""))) await say((out || FALLBACK) + HIT(st));
+        await done();
     } catch (e) {
-        console.error("jarvis: reprise échouée", e);
-        await say("Je n'ai pas pu terminer cette demande.");
+        // Rejouée après RETRY_MS (le bail est raccourci) ; la file des échecs prévient l'utilisateur à la 3e erreur.
+        console.error("jarvis: reprise échouée", row.id, e);
+        await db.prepare("UPDATE jv_job SET lease_until=? WHERE id=?").bind(now + RETRY_MS, row.id).run();
     }
     return 1;
 }

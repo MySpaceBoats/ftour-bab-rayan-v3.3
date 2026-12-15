@@ -364,3 +364,52 @@ describe("plafond quotidien total", () => {
         expect(await answerCommand(env, db, { actor, text: "#mrjar d", context: [] }, NOW + 24 * 3600_000)).toBe("Demain.");
     });
 });
+
+describe("P0 : reprise durable (bail, tentatives, file des échecs, commandes perdues)", () => {
+    const parkOne = async (db: ReturnType<typeof fakeWaDb>) => {
+        const base = Date.now();
+        vi.spyOn(Date, "now").mockImplementation(() => base + fetchMock.mock.calls.length * 20_000);
+        fetchMock.mockResolvedValueOnce(reply({ content: "", tool_calls: [{ id: "c1", function: { name: "notes_list", arguments: "{}" } }] }));
+        expect(await answerCommand(ENV, db, { actor, text: "#mrjar long", context: [], chat: "g@g.us" }, NOW)).toContain("Je continue");
+    };
+    it("un crash laisse le bail expirer : la commande est reprise, pas perdue", async () => {
+        const { resumeJob } = await import("./jarvis");
+        const db = fakeWaDb();
+        try {
+            await parkOne(db);
+            fetchMock.mockRejectedValue(new TypeError("réseau")); // le modèle échoue : erreur de reprise, ligne conservée
+            expect(await resumeJob(ENV, db, NOW)).toBe(1);
+            expect(await resumeJob(ENV, db, NOW + 1000)).toBe(0); // bail court en cours (retry différé)
+            const j = (await db.prepare("SELECT attempts, dead FROM jv_job").first()) as any;
+            expect(j.attempts).toBe(1); expect(j.dead).toBe(0);
+            fetchMock.mockReset(); fetchMock.mockResolvedValueOnce(reply({ content: "Terminé." }));
+            expect(await resumeJob(ENV, db, NOW + 60_000)).toBe(1);
+            expect(((await db.prepare("SELECT text FROM wa_outbox").all<any>()).results[0] as any).text).toBe("Terminé.");
+            expect(await db.prepare("SELECT 1 FROM jv_job").first()).toBeNull();
+        } finally { vi.restoreAllMocks(); }
+    });
+    it("3 échecs : une excuse, ligne gardée en file des échecs, plus jamais rejouée", async () => {
+        const { resumeJob } = await import("./jarvis");
+        const db = fakeWaDb();
+        try {
+            await parkOne(db);
+            fetchMock.mockReset(); fetchMock.mockImplementation(async () => { throw new TypeError("réseau"); });
+            for (let k = 1; k <= 5; k++) await resumeJob(ENV, db, NOW + k * 200_000);
+            const out = (await db.prepare("SELECT text FROM wa_outbox").all<any>()).results.map((r: any) => r.text);
+            expect(out).toHaveLength(1); expect(out[0]).toContain("après plusieurs tentatives");
+            expect(((await db.prepare("SELECT dead, attempts FROM jv_job").first()) as any)).toEqual({ dead: 1, attempts: 3 });
+        } finally { vi.restoreAllMocks(); }
+    });
+    it("commande directe sans réponse : prévenue au bout de 90 s, jamais avant", async () => {
+        const { trackCommand, untrackCommand, recoverCommands } = await import("./jarvis");
+        const db = fakeWaDb();
+        await trackCommand(db, "w1", "g@g.us", "#mrjar fais X", NOW);
+        await trackCommand(db, "w2", "g@g.us", "#mrjar fais Y", NOW);
+        await untrackCommand(db, "w2");
+        expect(await recoverCommands(db, NOW + 60_000)).toBe(0);
+        expect(await recoverCommands(db, NOW + 100_000)).toBe(1);
+        const out = (await db.prepare("SELECT text FROM wa_outbox").all<any>()).results.map((r: any) => r.text);
+        expect(out).toHaveLength(1); expect(out[0]).toContain("n'a pas abouti");
+        expect(await recoverCommands(db, NOW + 200_000)).toBe(0);
+    });
+});

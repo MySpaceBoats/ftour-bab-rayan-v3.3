@@ -43,7 +43,7 @@ function parseDsml(s: string): { name: string; args: Record<string, any> }[] | n
 }
 
 /** Reprise sur plusieurs messages : passé le délai, la boucle s'arrête entre deux étapes et rend son état (messages, étape) au lieu de répondre. */
-export type AgentState = { deadline: number; msgs?: Msg[]; step?: number; pending?: boolean; budget?: number; spent?: number; budgetHit?: boolean };
+export type AgentState = { deadline: number; msgs?: Msg[]; step?: number; pending?: boolean; budget?: number; spent?: number; budgetHit?: boolean; failed?: boolean };
 
 /** Coût d'un appel en dollars : « usage.cost » d'OpenRouter, sinon estimation au tarif Sonnet (2 $ / 10 $ par million de tokens). */
 const costOf = (u: any): number => (typeof u?.cost === "number" ? u.cost : ((u?.prompt_tokens ?? 0) * 2 + (u?.completion_tokens ?? 0) * 10) / 1e6);
@@ -62,7 +62,7 @@ export async function runAgent(ps: Provider[], system: string, history: Msg[], t
     const j = "r" in res ? ((await res.r.json().catch(() => null)) as any) : null;
     if (st) st.spent = (st.spent ?? 0) + costOf(j?.usage);
     const m = j?.choices?.[0]?.message;
-    if (!m) return i === 0 ? null : "Je n'ai pas pu terminer : aucun modèle n'a répondu à temps.";
+    if (!m) { if (st) st.failed = true; return i === 0 ? null : "Je n'ai pas pu terminer : aucun modèle n'a répondu à temps."; }
     let calls = m.tool_calls ?? [];
     if (!calls.length && typeof m.content === "string" && hasToolMarkup(m.content)) {
       // Le modèle a écrit son appel d'outil en texte : jamais envoyé au chat.

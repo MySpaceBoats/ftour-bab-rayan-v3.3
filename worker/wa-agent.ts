@@ -1,7 +1,7 @@
 import type { D1Like } from "./gallery-d1";
 import { hasTag, neutralizeTag, normalizePhone, openSession, parseConfirmation, phoneFromJid, sealSession, stripTag, typingMs } from "./wa-core";
 import * as store from "./wa-store";
-import { answerCommand, rateLimitReply, type JarvisEnv } from "./jarvis";
+import { answerCommand, rateLimitReply, trackCommand, untrackCommand, type JarvisEnv } from "./jarvis";
 import type { Actor } from "./jarvis-tools";
 import type { GhEnv } from "./superassistant-tools";
 import { chatStatus, disableChat, enableChat, disabledChats, parseHistoryCommand, recordHistory } from "./wa-history";
@@ -146,14 +146,17 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
             }
             // Cloudflare coupe une tâche de fond ~30 s après la réponse HTTP : sans garde-fou, un modèle lent => aucune réponse, même pas d'échec.
             const t0 = Date.now();
+            await trackCommand(db, m.id, m.group, stripTag(m.text), now);
             const reply = await Promise.race([
                 (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context), chat: m.group }),
                 new Promise<string>(r => setTimeout(() => r(SLOW), ANSWER_DEADLINE_MS)),
             ]);
             console.log(`jarvis: réponse en ${Date.now() - t0} ms${reply === SLOW ? " (délai dépassé)" : ""}`);
             if (reply) await store.enqueue(db, m.group, neutralizeTag(reply), now);
+            await untrackCommand(db, m.id);
         } catch (e) {
             console.error("jarvis: échec du traitement", e instanceof Error ? `${e.name}: ${e.message}\n${e.stack?.split("\n").slice(1, 4).join("\n")}` : e);
+            await untrackCommand(db, m.id);
             try { await store.enqueue(db, m.group, FAILURE, now); } catch { /* never throw out of waitUntil */ }
         }
     })();
