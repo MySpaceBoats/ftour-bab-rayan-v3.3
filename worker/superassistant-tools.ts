@@ -131,6 +131,16 @@ function repoTools(env: GhEnv, allow: boolean, shell?: Shell): Tool[] {
 // Sans GITHUB_OWNERS : un seul dépôt (GITHUB_REPO), comme avant. Les garde-fous (branche par défaut du dépôt visé, allow, chemins interdits) s'appliquent à chaque dépôt.
 // ponytail: sh, sync_branch, push_branch et deploy restent sur le dépôt par défaut (un seul clone dans le conteneur) ; étendre si besoin.
 const PER_REPO = new Set(["list_files", "read_file", "search_code", "create_branch", "write_file", "delete_file", "open_pr", "list_prs", "merge_pr", "list_runs"]);
+/** Lance un workflow GitHub Actions (workflow_dispatch) d'un dépôt d'un compte autorisé. */
+export async function dispatchWorkflow(env: GhEnv, r: string, workflow: string, ref?: string): Promise<string> {
+  const owners = (env.GITHUB_OWNERS ?? "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
+  if (!/^[\w.-]+\/[\w.-]+$/.test(r) || !owners.includes(r.split("/")[0].toLowerCase())) throw new Error(`dépôt refusé : ${r} (comptes autorisés : ${owners.join(", ") || "aucun"})`);
+  if (!/^[\w.-]+\.ya?ml$/.test(workflow)) throw new Error("workflow : nom de fichier .yml/.yaml");
+  const e = { ...env, GITHUB_REPO: r }, branch = ref || (await gh(e, `/repos/${r}`)).default_branch;
+  await post(e, `/repos/${r}/actions/workflows/${enc(workflow)}/dispatches`, { ref: branch });
+  return `workflow ${workflow} lancé sur ${r} (${branch})`;
+}
+
 export function tools(env: GhEnv, allow: boolean, shell?: Shell): Tool[] {
   const base = repoTools(env, allow, shell), owners = (env.GITHUB_OWNERS ?? "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
   if (!owners.length) return base;

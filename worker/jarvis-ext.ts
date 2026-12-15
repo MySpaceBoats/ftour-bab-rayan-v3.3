@@ -74,3 +74,49 @@ export async function emailRetry(env: ExtEnv, id: string): Promise<string> {
     const j = await rs(env, "/emails", { method: "POST", body: JSON.stringify(body) });
     return `E-mail « ${String(e.subject).slice(0, 60)} » renvoyé à ${to[0]} (${j.id})`;
 }
+
+// ── DNS et Email Routing (toutes zones du compte Cloudflare ; propriétaire seule, écritures après « oui ») ──
+export const ZONE_RE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/i;
+export const DNS_TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA"] as const;
+const zid = async (env: ExtEnv, zone: string): Promise<string> => {
+    if (!ZONE_RE.test(zone)) throw new Error("nom de zone invalide");
+    const z = (await cf(env, `/zones?name=${encodeURIComponent(zone.toLowerCase())}`))?.[0];
+    if (!z?.id) throw new Error("zone introuvable dans ce compte Cloudflare : " + zone);
+    return z.id;
+};
+const dnsLine = (r: any) => `${r.id} · ${r.type} ${r.name}${r.priority != null ? " (prio " + r.priority + ")" : ""} → ${String(r.content).slice(0, 120)}${r.proxied ? " · proxifié" : ""}${r.meta?.email_routing_managed ? " · géré par Email Routing" : ""}`;
+
+export async function cfZones(env: ExtEnv): Promise<string> {
+    return ((await cf(env, `/zones?per_page=50&account.id=${env.CLOUDFLARE_ACCOUNT_ID}`)) as any[]).map(z => `${z.name} · ${z.status}`).join("\n") || "aucune zone";
+}
+export async function cfDnsList(env: ExtEnv, zone: string, type?: string): Promise<string> {
+    const q = type && (DNS_TYPES as readonly string[]).includes(type.toUpperCase()) ? `&type=${type.toUpperCase()}` : "";
+    return ((await cf(env, `/zones/${await zid(env, zone)}/dns_records?per_page=200${q}`)) as any[]).map(dnsLine).join("\n") || "aucun enregistrement";
+}
+export async function cfEmailRouting(env: ExtEnv, zone: string): Promise<string> {
+    const id = await zid(env, zone), s = await cf(env, `/zones/${id}/email/routing`);
+    const rules = ((await cf(env, `/zones/${id}/email/routing/rules`)) as any[]).map(r => `- ${r.enabled ? "actif" : "inactif"} · ${(r.matchers ?? []).map((m: any) => m.value).join(",")} → ${(r.actions ?? []).map((a: any) => (a.value ?? []).join(",")).join(",")}`);
+    const c = await cf(env, `/zones/${id}/email/routing/rules/catch_all`).catch(() => null);
+    return `Email Routing ${zone} : ${s?.enabled ? "activé" : "désactivé"} (${s?.status ?? "?"})\nRègles :\n${rules.join("\n") || "aucune"}\nCatch-all : ${c ? (c.enabled ? "actif" : "inactif") + " · " + (c.actions ?? []).map((a: any) => a.type + (a.value ? " " + a.value.join(",") : "")).join(",") : "?"}`;
+}
+
+export type DnsRec = { zone: string; type: string; name: string; content: string; priority?: number; ttl?: number; proxied?: boolean };
+const dnsBody = (o: DnsRec) => ({ type: o.type, name: o.name, content: o.content, ttl: o.ttl ?? 1, ...(o.type === "MX" || o.type === "SRV" ? { priority: o.priority ?? 10 } : {}), ...(["A", "AAAA", "CNAME"].includes(o.type) ? { proxied: !!o.proxied } : {}) });
+export async function cfDnsAdd(env: ExtEnv, o: DnsRec): Promise<string> {
+    const r = await cf(env, `/zones/${await zid(env, o.zone)}/dns_records`, { method: "POST", body: JSON.stringify(dnsBody(o)) });
+    return `Ajouté : ${dnsLine(r)}`;
+}
+export async function cfDnsUpdate(env: ExtEnv, id: string, o: DnsRec): Promise<string> {
+    const r = await cf(env, `/zones/${await zid(env, o.zone)}/dns_records/${id}`, { method: "PUT", body: JSON.stringify(dnsBody(o)) });
+    return `Modifié : ${dnsLine(r)}`;
+}
+export async function cfDnsDelete(env: ExtEnv, zone: string, id: string): Promise<string> {
+    const z = await zid(env, zone), r = await cf(env, `/zones/${z}/dns_records/${id}`);
+    if (["NS", "SOA"].includes(r.type)) throw new Error("suppression d'un enregistrement NS/SOA refusée");
+    await cf(env, `/zones/${z}/dns_records/${id}`, { method: "DELETE" });
+    return `Supprimé : ${r.type} ${r.name} → ${String(r.content).slice(0, 80)}`;
+}
+export async function cfEmailRoutingSet(env: ExtEnv, zone: string, enabled: boolean): Promise<string> {
+    await cf(env, `/zones/${await zid(env, zone)}/email/routing/${enabled ? "enable" : "disable"}`, { method: "POST", body: "{}" });
+    return `Email Routing ${enabled ? "activé" : "désactivé"} sur ${zone}`;
+}

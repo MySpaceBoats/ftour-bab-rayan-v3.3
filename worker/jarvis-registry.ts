@@ -3,8 +3,8 @@ import type { D1Like } from "./gallery-d1";
 import { activeEdition } from "./editions-d1";
 import { knownJid } from "./wa-contacts";
 import { enqueue } from "./wa-store";
-import { READ_DENY, WRITE_DENY, tools, type GhEnv } from "./superassistant-tools";
-import { cfPurge, cfRollback, emailRetry, emailSend, isResendId, isVersionId, EMAIL, WORKER, ZONE, type ExtEnv } from "./jarvis-ext";
+import { READ_DENY, WRITE_DENY, dispatchWorkflow, tools, type GhEnv } from "./superassistant-tools";
+import { cfDnsAdd, cfDnsDelete, cfDnsUpdate, cfEmailRoutingSet, cfPurge, cfRollback, emailRetry, emailSend, isResendId, isVersionId, DNS_TYPES, EMAIL, WORKER, ZONE, ZONE_RE, type DnsRec, type ExtEnv } from "./jarvis-ext";
 
 type Valid = { ok: true; payload: Record<string, unknown>; summary: string } | { ok: false; error: string };
 export type ActionDef = {
@@ -188,6 +188,133 @@ ACTIONS.email_retry = {
         return { ok: true, payload: { email_id: o.email_id }, summary: `Renvoyer l'e-mail Resend ${o.email_id} (même destinataire, même contenu)` };
     },
     run: (env, p) => emailRetry(env, String(p.email_id)),
+};
+
+// ── GitHub multi-dépôts, DNS Cloudflare, workflows et terminal isolé (admin, après « oui ») ──
+const REPO_RE = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+const ghRepo = (v: unknown): v is string => typeof v === "string" && REPO_RE.test(v);
+const cfId = (v: unknown): v is string => typeof v === "string" && /^[0-9a-f]{32}$/.test(v);
+const safeTxt = (v: string) => v.replace(/[*_~`]/g, " ").slice(0, 120);
+
+ACTIONS.gh_pr = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || !ghRepo(o.repo)) return bad("repo : propriétaire/dépôt (ex. MySpaceBoats/ThreeFields)");
+        if (typeof o.title !== "string" || !o.title.trim() || o.title.length > 150 || !noCtl(o.title)) return bad("titre : 1 à 150 caractères, sans retour à la ligne");
+        const files = o.files;
+        if (!Array.isArray(files) || files.length < 1 || files.length > 10) return bad("files : 1 à 10 fichiers");
+        const seen = new Set<string>();
+        for (const f of files) {
+            const x = obj(f);
+            if (!x || !pathOk(x.path)) return bad("chemin de fichier refusé");
+            if (typeof x.content !== "string" || x.content.length > 100_000) return bad("contenu absent ou > 100 000 caractères");
+            if (seen.has(x.path as string)) return bad("chemin en double");
+            seen.add(x.path as string);
+        }
+        const clean = files.map(f => ({ path: (f as any).path, content: (f as any).content }));
+        return { ok: true, payload: { repo: o.repo, title: o.title, files: clean }, summary: `Ouvrir une PR « ${safeTxt(o.title)} » sur ${o.repo} (${clean.length} fichier${clean.length > 1 ? "s" : ""} : ${clean.map(f => safeTxt(String(f.path)).slice(0, 80)).join(", ")})` };
+    },
+    async run(env, payload) {
+        const v = await ACTIONS.gh_pr.validate(payload, env.DB);
+        if (!v.ok) throw new Error(v.error);
+        const { repo, title, files } = v.payload as { repo: string; title: string; files: { path: string; content: string }[] };
+        const t = tools(env, false), call = (n: string, a: Record<string, unknown>) => t.find(x => x.name === n)!.run({ ...a, repo });
+        const branch = `ai/jarvis-${Date.now()}`;
+        await call("create_branch", { name: branch });
+        for (const f of files) await call("write_file", { path: f.path, content: f.content, message: `jarvis: ${title}`, branch });
+        const out = String(await call("open_pr", { title, head: branch, body: "Proposée par Jarvis (WhatsApp), validée par OUI." }));
+        return out.match(/https:\/\/\S+/)?.[0] ?? out;
+    },
+};
+ACTIONS.gh_merge = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || !ghRepo(o.repo)) return bad("repo : propriétaire/dépôt");
+        if (!posInt(o.number)) return bad("number : numéro de PR (entier ≥ 1, voir gh_list_prs)");
+        const method = o.method === undefined ? "squash" : o.method;
+        if (method !== "merge" && method !== "squash" && method !== "rebase") return bad("method : merge, squash ou rebase");
+        return { ok: true, payload: { repo: o.repo, number: o.number, method }, summary: `Fusionner la PR #${o.number} de ${o.repo} (${method})` };
+    },
+    run: async (env, p) => String(await tools(env, true).find(x => x.name === "merge_pr")!.run({ repo: p.repo, number: p.number, method: p.method })),
+};
+ACTIONS.gh_workflow = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || !ghRepo(o.repo)) return bad("repo : propriétaire/dépôt");
+        if (typeof o.workflow !== "string" || !/^[\w.-]{1,80}\.ya?ml$/.test(o.workflow)) return bad("workflow : nom de fichier .yml (ex. deploy.yml)");
+        if (o.ref !== undefined && (typeof o.ref !== "string" || !/^[\w./-]{1,100}$/.test(o.ref) || o.ref.includes(".."))) return bad("ref : nom de branche invalide");
+        return { ok: true, payload: { repo: o.repo, workflow: o.workflow, ...(o.ref ? { ref: o.ref } : {}) }, summary: `Lancer le workflow ${o.workflow} de ${o.repo}${o.ref ? " sur " + o.ref : " (branche par défaut)"} (déploiement ou CI)` };
+    },
+    run: (env, p) => dispatchWorkflow(env, String(p.repo), String(p.workflow), p.ref as string | undefined),
+};
+
+const dnsRec = (o: Record<string, unknown>): { ok: true; rec: DnsRec } | { ok: false; error: string } => {
+    if (typeof o.zone !== "string" || !ZONE_RE.test(o.zone)) return bad("zone : nom de domaine (voir cf_zones)");
+    if (typeof o.type !== "string" || !(DNS_TYPES as readonly string[]).includes(o.type.toUpperCase())) return bad("type : " + DNS_TYPES.join(", "));
+    if (typeof o.name !== "string" || !o.name.trim() || o.name.length > 253 || !noCtl(o.name)) return bad("name : nom complet de l'enregistrement");
+    if (typeof o.content !== "string" || !o.content.trim() || o.content.length > 2000 || !noCtl(o.content)) return bad("content : valeur de l'enregistrement");
+    if (o.priority !== undefined && !(Number.isInteger(o.priority) && (o.priority as number) >= 0 && (o.priority as number) <= 65535)) return bad("priority : entier 0-65535");
+    if (o.ttl !== undefined && !(o.ttl === 1 || (Number.isInteger(o.ttl) && (o.ttl as number) >= 60 && (o.ttl as number) <= 86400))) return bad("ttl : 1 (auto) ou 60-86400");
+    return { ok: true, rec: { zone: o.zone.toLowerCase(), type: o.type.toUpperCase(), name: o.name.trim(), content: o.content.trim(), priority: o.priority as number | undefined, ttl: o.ttl as number | undefined, proxied: o.proxied === true } };
+};
+const dnsSay = (r: DnsRec) => `${r.type} ${safeTxt(r.name)}${r.priority !== undefined ? " (prio " + r.priority + ")" : ""} → ${safeTxt(r.content)} sur ${r.zone}`;
+ACTIONS.cf_dns_add = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload), r = o ? dnsRec(o) : bad("payload invalide");
+        return r.ok ? { ok: true, payload: { ...r.rec }, summary: "Ajouter l'enregistrement DNS " + dnsSay(r.rec) } : r;
+    },
+    run: (env, p) => cfDnsAdd(env, p as unknown as DnsRec),
+};
+ACTIONS.cf_dns_update = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || !cfId(o.id)) return bad("id : identifiant d'enregistrement (32 caractères, voir cf_dns_list)");
+        const r = dnsRec(o);
+        return r.ok ? { ok: true, payload: { id: o.id, ...r.rec }, summary: `Remplacer l'enregistrement DNS ${o.id} par ${dnsSay(r.rec)}` } : r;
+    },
+    run: (env, p) => cfDnsUpdate(env, String(p.id), p as unknown as DnsRec),
+};
+ACTIONS.cf_dns_delete = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || typeof o.zone !== "string" || !ZONE_RE.test(o.zone)) return bad("zone : nom de domaine (voir cf_zones)");
+        if (!cfId(o.id)) return bad("id : identifiant d'enregistrement (voir cf_dns_list)");
+        return { ok: true, payload: { zone: o.zone.toLowerCase(), id: o.id }, summary: `Supprimer l'enregistrement DNS ${o.id} de ${o.zone.toLowerCase()} (les NS et SOA sont refusés)` };
+    },
+    run: (env, p) => cfDnsDelete(env, String(p.zone), String(p.id)),
+};
+ACTIONS.cf_email_routing = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || typeof o.zone !== "string" || !ZONE_RE.test(o.zone)) return bad("zone : nom de domaine");
+        if (typeof o.enabled !== "boolean") return bad("enabled : true ou false");
+        return { ok: true, payload: { zone: o.zone.toLowerCase(), enabled: o.enabled }, summary: `${o.enabled ? "Activer" : "Désactiver"} Cloudflare Email Routing sur ${o.zone.toLowerCase()} (${o.enabled ? "ses MX remplacent les MX existants" : "ses MX sont retirés"})` };
+    },
+    run: (env, p) => cfEmailRoutingSet(env, String(p.zone), p.enabled === true),
+};
+// Terminal Linux du conteneur Cloudflare Sandbox : SANS identifiants (allow=false), jamais d'accès à tes secrets ni à ton Mac.
+ACTIONS.sh_run = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || typeof o.command !== "string" || !o.command.trim() || o.command.length > 2000 || /\0/.test(o.command)) return bad("command : 1 à 2000 caractères");
+        const t = o.timeout_s === undefined ? 120 : o.timeout_s;
+        if (!Number.isInteger(t) || (t as number) < 5 || (t as number) > 600) return bad("timeout_s : 5 à 600");
+        return { ok: true, payload: { command: o.command, timeout_s: t }, summary: `Exécuter dans le conteneur isolé (sans identifiants) : ${o.command.replace(/[\r\n]+/g, " ; ").slice(0, 300)}` };
+    },
+    async run(env, p) {
+        const sb = (env as { Sandbox?: unknown }).Sandbox;
+        if (!sb) throw new Error("conteneur indisponible (binding Sandbox absent)");
+        const shell = (await import("@cloudflare/sandbox")).getSandbox(sb as any, "jarvis", { sleepAfter: "10m" });
+        return String(await tools(env, false, shell as any).find(x => x.name === "sh")!.run({ command: p.command, timeout_s: p.timeout_s }));
+    },
 };
 
 export async function validateAction(kind: string, payload: unknown, level: "member" | "admin", db: D1Like): Promise<Valid> {
