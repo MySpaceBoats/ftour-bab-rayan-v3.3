@@ -5,6 +5,7 @@ import { knownJid } from "./wa-contacts";
 import { addMember, enqueue, memberByPhone } from "./wa-store";
 import { normalizePhone } from "./wa-core";
 import { READ_DENY, WRITE_DENY, dispatchWorkflow, tools, type GhEnv } from "./superassistant-tools";
+import { GUARD, PROTECTED_TABLES } from "./jarvis-db";
 import { exportVault } from "./vault-export";
 import { deleteFile, fileName } from "./jarvis-files";
 import { MAIL_ADDR, MAIL_EXCLUDED, mailCall } from "./jarvis-mail";
@@ -302,6 +303,40 @@ ACTIONS.cf_email_routing = {
         return { ok: true, payload: { zone: o.zone.toLowerCase(), enabled: o.enabled }, summary: `${o.enabled ? "Activer" : "Désactiver"} Cloudflare Email Routing sur ${o.zone.toLowerCase()} (${o.enabled ? "ses MX remplacent les MX existants" : "ses MX sont retirés"})` };
     },
     run: (env, p) => cfEmailRoutingSet(env, String(p.zone), p.enabled === true),
+};
+// Écriture ciblée en base de production : UN UPDATE ou DELETE avec WHERE, 50 lignes max, nombre de lignes annoncé puis revérifié avant d'exécuter.
+const DB_EXEC_MAX = 50;
+const DB_EXEC = /^(?:delete\s+from\s+(\w+)\s+where\s+([\s\S]+)|update\s+(\w+)\s+set\s+[\s\S]+?\swhere\s+([\s\S]+))$/i;
+const DB_EXEC_DENY = /payment|paiement|\baudit|^wa_|\bwa_|\bsqlite_|\bpragma|\b(?:attach|drop|alter|create|vacuum|replace|insert)\b|--|\/\*/i;
+async function dbExecParse(db: D1Like, sql: unknown): Promise<{ sql: string; table: string; where: string; n: number } | string> {
+    if (typeof sql !== "string") return "sql : une requête UPDATE ou DELETE";
+    const q = sql.trim().replace(/;+\s*$/, "");
+    if (!q || q.length > 1500 || q.includes(";") || /\0/.test(q)) return "sql : une seule instruction, 1500 caractères max";
+    if (GUARD.test(q) || DB_EXEC_DENY.test(q)) return "requête refusée : table, colonne ou mot-clé protégé";
+    const m = DB_EXEC.exec(q);
+    if (!m) return "sql : « DELETE FROM table WHERE … » ou « UPDATE table SET … WHERE … » seulement (WHERE obligatoire)";
+    const table = (m[1] ?? m[3]).toLowerCase(), where = m[2] ?? m[4];
+    if (PROTECTED_TABLES.includes(table) || !(await db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name=?").bind(table).first())) return "table inconnue ou protégée";
+    const n = (await db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).first<{ n: number }>())?.n ?? 0;
+    if (n === 0) return "aucune ligne ne correspond : rien à faire";
+    if (n > DB_EXEC_MAX) return `${n} lignes concernées : maximum ${DB_EXEC_MAX} par action, resserre le WHERE`;
+    return { sql: q, table, where, n };
+}
+ACTIONS.db_exec = {
+    minLevel: "admin",
+    async validate(payload, db) {
+        const o = obj(payload);
+        const r = await dbExecParse(db, o?.sql);
+        if (typeof r === "string") return bad(r);
+        return { ok: true, payload: { sql: r.sql, n: r.n }, summary: `Exécuter en base de production (${r.n} ligne${r.n > 1 ? "s" : ""} touchée${r.n > 1 ? "s" : ""}) : ${r.sql.replace(/\s+/g, " ").slice(0, 400)}` };
+    },
+    async run(env, p) {
+        const r = await dbExecParse(env.DB, p.sql);
+        if (typeof r === "string") throw new Error(r);
+        if (r.n !== p.n) throw new Error(`les données ont changé (${r.n} ligne(s) au lieu de ${String(p.n)}) : redemande`);
+        await env.DB.prepare(r.sql).run();
+        return `${r.n} ligne${r.n > 1 ? "s" : ""} modifiée${r.n > 1 ? "s" : ""} dans ${r.table}`;
+    },
 };
 // Terminal Linux du conteneur Cloudflare Sandbox : SANS identifiants (allow=false), jamais d'accès à tes secrets ni à ton Mac.
 ACTIONS.sh_run = {

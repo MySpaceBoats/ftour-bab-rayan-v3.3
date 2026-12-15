@@ -13,8 +13,8 @@ export type JarvisEnv = { OPENROUTER_API_KEY?: string; JARVIS_MODEL?: string } &
 
 const FALLBACK = "Présent. mais je ne peux pas réfléchir pour l'instant.";
 const TOO_MANY = "Trop de demandes d'un coup, réessaie dans une minute.";
-const MAX_CALLS = 16; // par tranche de travail
-const MAX_STEPS = 24, SLICE_MS = 12_000, CRON_SLICE_MS = 40_000, MAX_SLICES = 6;
+// Plus de plafond d'appels, d'étapes ni de tranches (demande de Reda) : seuls les délais par tranche restent, ils sont techniques.
+const MAX_CALLS = Infinity, MAX_STEPS = Infinity, MAX_SLICES = Infinity, SLICE_MS = 12_000, CRON_SLICE_MS = 40_000;
 const WAIT = "⏳ Je continue de travailler dessus, je te réponds dans une minute ou deux.";
 const GIVE_UP = "Je n'ai pas fini dans le temps imparti. Redemande en plusieurs fois, plus précisément.";
 const LIMIT = { perMinute: 10, context: 30, contextChars: 1500, command: 2000, out: 3500 };

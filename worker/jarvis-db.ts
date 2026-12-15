@@ -12,7 +12,7 @@ export const PROTECTED_TABLES: readonly string[] = [
     "wa_history", "wa_chat_history", "wa_contacts",
 ];
 const SENSITIVE = /password|token|secret|session|hash/i;
-const GUARD = new RegExp(`\\b(?:${PROTECTED_TABLES.join("|")})\\b|\\bsqlite_\\w+|\\bpragma_\\w+|\\w*(?:password|token|secret|session|hash)\\w*`, "i");
+export const GUARD = new RegExp(`\\b(?:${PROTECTED_TABLES.join("|")})\\b|\\bsqlite_\\w+|\\bpragma_\\w+|\\w*(?:password|token|secret|session|hash)\\w*`, "i");
 const MAX_ROWS = 200, MAX_CHARS = 6000, CUT = "… (tronqué : agrège ou filtre)";
 
 export function guardSql(sql: unknown): string {

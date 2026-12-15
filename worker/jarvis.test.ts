@@ -162,23 +162,14 @@ describe("answerCommand", () => {
         expect(lines.every((l: string) => l.length <= 1500)).toBe(true);
         expect(m[2].content.length).toBe(2000);
     });
-    it("plafonne à 16 appels d'outils par commande, compteur par commande", async () => {
+    it("aucun plafond d'appels d'outils par commande", async () => {
         const db = fakeWaDb();
-        const calls = Array.from({ length: 20 }, (_, i) => ({ id: `c${i}`, function: { name: "note_add", arguments: JSON.stringify({ text: "n" + i }) } }));
+        const calls = Array.from({ length: 60 }, (_, i) => ({ id: `c${i}`, function: { name: "note_add", arguments: JSON.stringify({ text: "n" + i }) } }));
         fetchMock
             .mockResolvedValueOnce(reply({ content: "", tool_calls: calls }))
             .mockResolvedValueOnce(reply({ content: "Fini." }));
         expect(await answerCommand(ENV, db, { actor, text: "#mrjar notes", context: [] }, NOW)).toBe("Fini.");
-        const count = async () => ((await db.prepare("SELECT COUNT(*) AS n FROM pm_notes").first()) as any).n;
-        expect(await count()).toBe(16);
-        const toolMsgs = bodies(fetchMock)[1].messages.filter((m: any) => m.role === "tool");
-        expect(toolMsgs).toHaveLength(20);
-        expect(toolMsgs.filter((m: any) => m.content.includes("Limite de 16 appels d'outils atteinte pour cette commande."))).toHaveLength(4);
-        fetchMock
-            .mockResolvedValueOnce(reply({ content: "", tool_calls: [calls[0]] }))
-            .mockResolvedValueOnce(reply({ content: "Ok." }));
-        await answerCommand(ENV, db, { actor, text: "#mrjar encore", context: [] }, NOW);
-        expect(await count()).toBe(17);
+        expect(((await db.prepare("SELECT COUNT(*) AS n FROM pm_notes").first()) as any).n).toBe(60);
     });
     it("taint : après history_*, les écritures sont refusées ; lectures et note seule OK", async () => {
         const hr = { id: "h", function: { name: "history_recent", arguments: "{}" } };
@@ -287,5 +278,23 @@ describe("lectures multiples de la base", () => {
         await answerCommand(ENV, db, { actor, text: "#mrjar compte", context: [] }, NOW);
         const tools = bodies(fetchMock)[1].messages.filter((m: any) => m.role === "tool");
         expect(tools.some((m: any) => m.content.includes("écriture refusée") || m.content.includes("Écriture refusée"))).toBe(false);
+    });
+});
+
+describe("db_exec", () => {
+    it("valide, annonce le nombre de lignes, refuse les cas dangereux, revérifie à l'exécution", async () => {
+        const { ACTIONS } = await import("./jarvis-registry");
+        const db = fakeWaDb();
+        for (const t of ["a", "b", "c"]) await db.prepare("INSERT INTO pm_notes(text, author, created_at) VALUES (?, 'x', 1)").bind(t).run();
+        const v = async (sql: unknown) => ACTIONS.db_exec.validate({ sql }, db);
+        const ok = await v("DELETE FROM pm_notes WHERE text = 'a'") as any;
+        expect(ok.ok).toBe(true); expect(ok.payload.n).toBe(1); expect(ok.summary).toContain("1 ligne");
+        for (const no of ["DELETE FROM pm_notes", "DELETE FROM pm_notes WHERE 1=1; DROP TABLE pm_notes", "DROP TABLE pm_notes", "INSERT INTO pm_notes(text) VALUES ('z')", "DELETE FROM hub_sessions WHERE 1=1", "UPDATE pm_notes SET text='x' WHERE text='zzz'", "DELETE FROM pm_notes WHERE text='a' -- x", "DELETE FROM wa_outbox WHERE 1=1", 5])
+            expect((await v(no) as any).ok, String(no)).toBe(false);
+        await db.prepare("INSERT INTO pm_notes(text, author, created_at) VALUES ('a', 'x', 1)").run();
+        await expect(ACTIONS.db_exec.run({ DB: db } as any, ok.payload)).rejects.toThrow("ont changé");
+        const ok2 = await v("DELETE FROM pm_notes WHERE text = 'a'") as any;
+        expect(await ACTIONS.db_exec.run({ DB: db } as any, ok2.payload)).toContain("2 lignes");
+        expect(((await db.prepare("SELECT COUNT(*) AS n FROM pm_notes").first()) as any).n).toBe(2);
     });
 });
