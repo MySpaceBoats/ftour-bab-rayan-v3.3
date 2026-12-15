@@ -4,6 +4,7 @@ import * as store from "./wa-store";
 import { jarvisTools, READ_ONLY_TOOLS } from "./jarvis-tools";
 import { runAgent } from "./agent-loop";
 import { disableChat, recordHistory } from "./wa-history";
+import { upsertContacts } from "./wa-contacts";
 
 const actor = { phone: "212600000000", name: "Sara", level: "admin" as const };
 const NOW = Date.UTC(2026, 11, 14, 10, 0);
@@ -34,7 +35,7 @@ const keys = (v: unknown, out: string[] = []): string[] => {
 describe("jarvisTools", () => {
     it("expose exactement les outils attendus", async () => {
         const { tools } = await setup();
-        expect(tools.map(x => x.name).sort()).toEqual(["chiffres", "db_schema", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list"]);
+        expect(tools.map(x => x.name).sort()).toEqual(["chiffres", "db_schema", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
     });
     it("note_add écrit avec author = actor.name", async () => {
         const { t, db } = await setup();
@@ -170,7 +171,7 @@ describe("jarvisTools", () => {
     });
     it("admin: 16 outils, écritures comprises", async () => {
         const { tools } = await setup();
-        expect(tools.map(t => t.name).sort()).toEqual(["chiffres", "db_schema", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list"]);
+        expect(tools.map(t => t.name).sort()).toEqual(["chiffres", "db_schema", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
     });
     it("query_db et db_schema : admin seulement", async () => {
         const { t, db } = await setup();
@@ -268,7 +269,55 @@ describe("outils d'historique", () => {
     });
     it("le schéma n'expose pas de paramètre chat", async () => {
         const db = fakeWaDb();
-        for (const t of jarvisTools(db, actor, NOW, G).filter(t => t.name.startsWith("history_")))
+        for (const t of jarvisTools(db, { ...actor, level: "member" }, NOW, G).filter(t => t.name.startsWith("history_")))
             expect(Object.keys((t.parameters as any).properties)).not.toContain("chat");
+    });
+});
+
+describe("outils propriétaire : contacts et lecture inter-conversations", () => {
+    const A = "111@s.whatsapp.net", B = "222@s.whatsapp.net", G = "g1@g.us";
+    const seed = async () => {
+        const db = fakeWaDb();
+        await upsertContacts(db, [{ jid: A, name: "Karim Alami", phone: "212611111111" }, { jid: B, name: "Karim Bennis", phone: "212622222222" }, { jid: G, name: "Équipe", kind: "group" }], NOW);
+        await recordHistory(db, { id: "1", chat: A, phone: "212611111111", name: "Karim", text: "secret de Karim", ts: NOW - 1000 }, NOW);
+        await recordHistory(db, { id: "2", chat: G, phone: "212600000001", name: "Ali", text: "message du groupe", ts: NOW - 500 }, NOW);
+        return db;
+    };
+    const tool = (db: any, name: string, level: "admin" | "member", chat?: string) => jarvisTools(db, { ...actor, level }, NOW, chat).find(t => t.name === name)!;
+    it("membre : outils absents et paramètre chat ignoré", async () => {
+        const db = await seed();
+        const names = jarvisTools(db, { ...actor, level: "member" }, NOW, G).map(t => t.name);
+        expect(names).not.toContain("wa_chats");
+        expect(names).not.toContain("wa_contacts_search");
+        const out = String(await tool(db, "history_recent", "member", G).run({ chat: A }));
+        expect(out).toContain("message du groupe");
+        expect(out).not.toContain("secret");
+        expect(String(await tool(db, "history_search", "member", G).run({ query: "secret", chat: A }))).toBe("Aucun message trouvé.");
+    });
+    it("admin lit un autre chat par jid et par nom (sans chat courant)", async () => {
+        const db = await seed();
+        expect(String(await tool(db, "history_recent", "admin", G).run({ chat: A }))).toContain("secret de Karim");
+        expect(String(await tool(db, "history_recent", "admin").run({ chat: "Alami" }))).toContain("secret de Karim");
+        expect(String(await tool(db, "history_search", "admin").run({ query: "secret", chat: "212611111111" }))).toContain("secret de Karim");
+    });
+    it("nom ambigu ou inconnu : erreur avec candidats", async () => {
+        const db = await seed();
+        await expect(tool(db, "history_recent", "admin").run({ chat: "Karim" })).rejects.toThrow(/Karim Alami \(111@s.whatsapp.net\).*Karim Bennis/);
+        await expect(tool(db, "history_recent", "admin").run({ chat: "Zorro" })).rejects.toThrow(/Aucun contact/);
+    });
+    it("opt-out du chat ciblé respecté", async () => {
+        const db = await seed();
+        await disableChat(db, A, NOW);
+        expect(await tool(db, "history_recent", "admin", G).run({ chat: A })).toBe("Historique désactivé pour cette conversation.");
+        expect(await tool(db, "history_search", "admin", G).run({ query: "x", chat: "Alami" })).toBe("Historique désactivé pour cette conversation.");
+    });
+    it("wa_contacts_search et wa_chats : lignes sans texte de message", async () => {
+        const db = await seed();
+        const r = String(await tool(db, "wa_contacts_search", "admin").run({ query: "karim" }));
+        expect(r).toContain("Karim Alami · 111@s.whatsapp.net · 212611111111");
+        const c = String(await tool(db, "wa_chats", "admin").run({}));
+        expect(c).toContain("Karim Alami · 111@s.whatsapp.net · 1 messages");
+        expect(c).toContain("Équipe · g1@g.us");
+        expect(c).not.toContain("secret");
     });
 });

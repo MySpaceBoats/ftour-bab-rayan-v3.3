@@ -45,7 +45,7 @@ async function sha(env: GhEnv, path: string, ref: string) {
 // ponytail: un mot-clé dans un littéral ('update') est refusé aussi — plus strict que nécessaire, reformuler la requête.
 const SQL_WRITE = /\b(insert|update|delete|drop|alter|create|attach|detach|pragma|vacuum|reindex)\b/i;
 // Historique et état WhatsApp : jamais lisibles par ce chat (modèles gratuits, injection possible).
-const WA_PRIVATE = /\b(?:wa_history|wa_chat_history|wa_state|wa_inbox|wa_outbox)\b/i;
+const WA_PRIVATE = /\b(?:wa_history|wa_chat_history|wa_contacts|wa_state|wa_inbox|wa_outbox)\b/i;
 export function readOnlySql(q: unknown): string {
   const s = String(q ?? "").trim().replace(/;+\s*$/, "");
   if (!/^(select|with)\b/i.test(s) || s.includes(";") || SQL_WRITE.test(s)) throw new Error("requête refusée : une seule instruction SELECT (ou WITH … SELECT) en lecture seule");
