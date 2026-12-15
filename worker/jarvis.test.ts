@@ -104,9 +104,9 @@ describe("answerCommand", () => {
         fetchMock.mockResolvedValue(reply({ content: "" }));
         expect(await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar a", context: [] }, NOW)).toBe("Présent. mais je ne peux pas réfléchir pour l'instant.");
     });
-    it("tronque à 1500 caractères", async () => {
+    it("tronque à 3500 caractères", async () => {
         fetchMock.mockResolvedValue(reply({ content: "x".repeat(20000) }));
-        expect((await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar a", context: [] }, NOW)).length).toBe(1500);
+        expect((await answerCommand(ENV, fakeWaDb(), { actor, text: "#mrjar a", context: [] }, NOW)).length).toBe(3500);
     });
     it("outils : seuls les 33 attendus, modèle par défaut ou JARVIS_MODEL", async () => {
         fetchMock.mockResolvedValue(reply({ content: "non" }));

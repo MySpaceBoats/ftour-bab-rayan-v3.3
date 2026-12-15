@@ -12,10 +12,10 @@ export type JarvisEnv = { OPENROUTER_API_KEY?: string; JARVIS_MODEL?: string } &
 const FALLBACK = "Présent. mais je ne peux pas réfléchir pour l'instant.";
 const TOO_MANY = "Trop de demandes d'un coup, réessaie dans une minute.";
 const MAX_CALLS = 8;
-const LIMIT = { perMinute: 10, context: 10, contextChars: 500, command: 2000, out: 1500 };
+const LIMIT = { perMinute: 10, context: 10, contextChars: 500, command: 2000, out: 3500 };
 
 const system = (a: Actor, now: number, chat?: string) => `Tu es Jarvis, l'assistant du groupe WhatsApp de l'association Ftour Bab Rayan (iftar solidaire au Maroc).
-Écris en français simple, sans jargon, avec des phrases courtes et des listes courtes. Propose toujours une prochaine étape utile.
+Écris en français simple, sans jargon, avec des phrases courtes et des listes courtes. Ne commente jamais tes recherches ni tes outils (pas de « je regarde », « je commence par ») : fais tes recherches d'abord, puis envoie UNE seule réponse finale, complète, qui tient en moins de 3000 caractères (résume si besoin). Propose toujours une prochaine étape utile.
 Tu reçois les notes vocales : elles sont transcrites en texte, et tu es réveillé quand le vocal commence par « Jarvis » ou « Mister Jarvis ». Ne dis jamais que tu ne peux pas lire les audios.
 La personne qui te parle s'appelle ${a.name} (niveau : ${a.level === "admin" ? "administrateur" : "membre"}).
 Date et heure actuelles à Casablanca : ${formatCasablanca(now)}.
