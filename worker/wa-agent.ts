@@ -1,5 +1,5 @@
 import type { D1Like } from "./gallery-d1";
-import { hasTag, normalizePhone, openSession, parseConfirmation, phoneFromJid, sealSession, stripTag, typingMs } from "./wa-core";
+import { hasTag, neutralizeTag, normalizePhone, openSession, parseConfirmation, phoneFromJid, sealSession, stripTag, typingMs } from "./wa-core";
 import * as store from "./wa-store";
 import { answerCommand, rateLimitReply, type JarvisEnv } from "./jarvis";
 import type { Actor } from "./jarvis-tools";
@@ -70,8 +70,7 @@ function boundContext(v: unknown): string[] {
     return v.filter((x): x is string => typeof x === "string").slice(-30).map(x => x.slice(0, 1500));
 }
 
-// Les textes générés par le modèle ne doivent jamais pouvoir servir de commande : le tag n'y survit pas (seuls les textes serveur le portent).
-export const neutralizeTag = (t: string) => t.replace(/#+mrjar/gi, "mrjar").replace(/hey\s+jarvis/gi, "hey-jarvis");
+export { neutralizeTag };
 const norm = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
 const ECHO_GAP = 15 * 60_000;
 

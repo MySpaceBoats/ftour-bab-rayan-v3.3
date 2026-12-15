@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeWaDb } from "./wa-test-utils";
 import { recordInbox, enqueue } from "./wa-store";
-import { answerCommand } from "./jarvis";
+import { answerCommand, resumeJob } from "./jarvis";
 
 const actor = { phone: "212600000000", name: "Sara", level: "admin" as const };
 const NOW = Date.UTC(2026, 11, 14, 10, 0);
@@ -255,5 +255,24 @@ describe("answerCommand", () => {
         expect(b.tools.map((t: any) => t.function.name)).toContain("history_recent");
         expect(b.messages[0].content).toContain("DONNÉES");
         expect(b.messages[0].content).toContain("history_");
+    });
+});
+
+describe("commande longue en plusieurs messages", () => {
+    it("pause après le délai, puis le cron reprend et envoie la réponse finale", async () => {
+        const base = Date.now();
+        vi.spyOn(Date, "now").mockImplementation(() => base + fetchMock.mock.calls.length * 20_000);
+        try {
+            const db = fakeWaDb();
+            fetchMock
+                .mockResolvedValueOnce(reply({ content: "", tool_calls: [{ id: "c1", function: { name: "note_add", arguments: JSON.stringify({ text: "a" }) } }] }))
+                .mockResolvedValueOnce(reply({ content: "Terminé : #mrjar tout est fait." }));
+            expect(await answerCommand(ENV, db, { actor, text: "#mrjar long", context: [], chat: "g@g.us" }, NOW)).toContain("Je continue");
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+            expect(await resumeJob(ENV, db, NOW)).toBe(1);
+            const out = (await db.prepare("SELECT group_jid, text FROM wa_outbox").all<any>()).results;
+            expect(out).toEqual([{ group_jid: "g@g.us", text: "Terminé : mrjar tout est fait." }]);
+            expect(await resumeJob(ENV, db, NOW)).toBe(0);
+        } finally { vi.restoreAllMocks(); }
     });
 });

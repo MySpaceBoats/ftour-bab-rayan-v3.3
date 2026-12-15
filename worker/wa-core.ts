@@ -73,3 +73,6 @@ export async function openSession(keyB64: string, sealed: string): Promise<strin
     const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: data.slice(0, 12) }, key, data.slice(12));
     return new TextDecoder().decode(pt);
 }
+
+// Les textes générés par le modèle ne doivent jamais pouvoir servir de commande : le tag n'y survit pas (seuls les textes serveur le portent).
+export const neutralizeTag = (t: string) => t.replace(/#+mrjar/gi, "mrjar").replace(/hey\s+jarvis/gi, "hey-jarvis");

@@ -42,12 +42,16 @@ function parseDsml(s: string): { name: string; args: Record<string, any> }[] | n
   return out.length ? out : null;
 }
 
+/** Reprise sur plusieurs messages : passé le délai, la boucle s'arrête entre deux étapes et rend son état (messages, étape) au lieu de répondre. */
+export type AgentState = { deadline: number; msgs?: Msg[]; step?: number; pending?: boolean };
+
 /** Boucle d'agent : étapes non streamées avec outils, la dernière sans outils. null si aucun modèle ne gère les outils dès la 1re étape. */
-export async function runAgent(ps: Provider[], system: string, history: Msg[], toolset: Tool[], maxSteps = 12): Promise<string | null> {
+export async function runAgent(ps: Provider[], system: string, history: Msg[], toolset: Tool[], maxSteps = 12, st?: AgentState): Promise<string | null> {
   const spec = toolset.map(t => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })), byName = Object.fromEntries(toolset.map(t => [t.name, t]));
-  const msgs: Msg[] = [{ role: "system", content: system }, ...history];
+  const msgs: Msg[] = st?.msgs ?? [{ role: "system", content: system }, ...history];
   let retried = false;
-  for (let i = 0; i <= maxSteps; i++) {
+  for (let i = st?.step ?? 0; i <= maxSteps; i++) {
+    if (st && i < maxSteps && Date.now() > st.deadline) { st.msgs = msgs; st.step = i; st.pending = true; return ""; }
     const last = i === maxSteps, res = await call(ps, { messages: msgs, max_tokens: 2500, ...(last ? {} : { tools: spec, tool_choice: "auto" }) }, 20000);
     const m = "r" in res ? ((await res.r.json().catch(() => null)) as any)?.choices?.[0]?.message : null;
     if (!m) return i === 0 ? null : "Je n'ai pas pu terminer : aucun modèle n'a répondu à temps.";
