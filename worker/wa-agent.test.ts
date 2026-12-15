@@ -6,6 +6,7 @@ import { proposeAction } from "./jarvis-actions";
 import { answerCommand } from "./jarvis";
 import { handleInbound, handleWaAgentRequest, neutralizeTag, type WaEnv } from "./wa-agent";
 import { hasTag } from "./wa-core";
+import { requestResync } from "./wa-contacts";
 import { disableChat, disabledChats } from "./wa-history";
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0, 0);
@@ -130,6 +131,15 @@ describe("handleWaAgentRequest", () => {
         const j = (await r.json()) as { messages: { text: string; typingMs: number }[] };
         expect(j.messages).toHaveLength(1);
         expect(j.messages[0].typingMs).toBeGreaterThan(0);
+    });
+
+    it("POST /claim signals a requested contacts resync exactly once", async () => {
+        const claim = async () => ((await (await handleWaAgentRequest(req("/claim"), env(), {}))!.json()) as { resync: boolean }).resync;
+        expect(await claim()).toBe(false);
+        await requestResync(d, Date.now());
+        await requestResync(d, Date.now());
+        expect(await claim()).toBe(true);
+        expect(await claim()).toBe(false);
     });
 
     it("session is sealed at rest", async () => {

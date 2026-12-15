@@ -4,6 +4,7 @@ import { fakeWaDb } from "./wa-test-utils";
 import * as s from "./wa-store";
 import { handleWaAdminRequest } from "./wa-admin";
 import * as ja from "./jarvis-actions";
+import { takeResync } from "./wa-contacts";
 
 const G = "120363@g.us";
 let d: D1Like;
@@ -165,6 +166,13 @@ describe("historique Jarvis", () => {
         const r = await handleWaAdminRequest(new Request("https://x.test/api/wa-admin", { method: "POST", body: JSON.stringify({ action: "reconnect" }) }), env, {}, async () => ({ role: "admin" }));
         expect(r!.status).toBe(200);
         expect(calls).toEqual(["destroy", "fetch"]);
+    });
+
+    it("resync-contacts queues a request for admins only", async () => {
+        expect((await post({ action: "resync-contacts" }, { role: "user" }))!.status).toBe(403);
+        expect(await takeResync(d)).toBe(false);
+        expect((await post({ action: "resync-contacts" }))!.status).toBe(200);
+        expect(await takeResync(d)).toBe(true);
     });
 
     it("reconnect is 400 when the container is not configured, 403 for a plain user", async () => {

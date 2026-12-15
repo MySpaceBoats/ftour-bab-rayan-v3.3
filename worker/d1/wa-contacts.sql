@@ -8,3 +8,5 @@ CREATE TABLE IF NOT EXISTS wa_contacts (
 );
 CREATE INDEX IF NOT EXISTS idx_wa_contacts_phone ON wa_contacts(phone);
 CREATE INDEX IF NOT EXISTS idx_wa_contacts_name ON wa_contacts(name);
+-- Demande de resynchronisation de l'annuaire (le conteneur la consomme via /claim).
+CREATE TABLE IF NOT EXISTS wa_resync (id INTEGER PRIMARY KEY CHECK (id=1), requested_at INTEGER NOT NULL);

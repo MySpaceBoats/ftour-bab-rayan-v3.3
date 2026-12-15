@@ -170,6 +170,7 @@ export default function AdminWhatsapp() {
                                         : <Button variant="outline" disabled={busy} onClick={() => act({ action: "pause", hours: 6 }, "Envois en pause pour 6 h")}>Pause 6 h</Button>}
                                     <Button variant="outline" disabled={busy} onClick={() => act({ action: "test" }, "Test mis en file d'envoi")}>Envoyer un test</Button>
                                     <Button variant="outline" disabled={busy} onClick={() => act({ action: "reconnect" }, "Reconnexion lancée, patiente environ 1 minute")}>Reconnecter</Button>
+                                    <Button variant="outline" disabled={busy || st.status !== "connected"} onClick={() => act({ action: "resync-contacts" }, "Resynchronisation demandée, l'annuaire se remplit en quelques minutes")}>Resynchroniser les contacts</Button>
                                 </div>
                             </>
                         )}

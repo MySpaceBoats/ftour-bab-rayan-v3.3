@@ -5,12 +5,12 @@
 import http from 'node:http';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import makeWASocket, { Browsers, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, jidNormalizedUser, useMultiFileAuthState } from '@whiskeysockets/baileys';
+import makeWASocket, { ALL_WA_PATCH_NAMES, Browsers, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion, jidNormalizedUser, useMultiFileAuthState } from '@whiskeysockets/baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { authSnapshot } from './auth-hash.mjs';
 import { deliverBatch } from './deliver.mjs';
-import { AUDIO_MAX_BYTES, audioEntry, classifyMessage, contactEntries, createSentMemory, historyEntry, historySyncEntries, normalizeOwnJid, pushContext, sendRecorded, takeContext } from './context.mjs';
+import { AUDIO_MAX_BYTES, audioEntry, classifyMessage, chatContacts, contactEntries, createSentMemory, groupContacts, historyEntry, historySyncEntries, normalizeOwnJid, pushContext, sendRecorded, senderContacts, takeContext } from './context.mjs';
 
 const { API, SECRET } = process.env;
 const AUTH = '/tmp/wa-auth';
@@ -18,6 +18,7 @@ const logger = pino({ level: 'warn' });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
+let rawGroups = {}; // groupes + participants du dernier groupFetchAllParticipating
 let sock = null, pushTimer = null, lastHash = '', restored = false;
 let state = { status: 'starting', qr: null, phone: null, groups: undefined };
 let loggedOut = false;
@@ -83,6 +84,7 @@ async function drainHistory() {
 // Annuaire : file mémoire bornée (perte + log au-delà), lots de 200 postés séquentiellement. Jamais d'exception vers l'appelant.
 const contactQueue = [];
 let contactDraining = false;
+const contactSeen = new Set();
 const CONTACT_QUEUE_MAX = 5000, CONTACT_BATCH = 200;
 async function drainContacts() {
   if (contactDraining) return;
@@ -98,6 +100,10 @@ async function drainContacts() {
 function enqueueContacts(list) {
   try {
     for (const c of contactEntries(list)) {
+      const key = `${c.jid}|${c.name}|${c.phone}`; // dédoublonnage : un historique répète le même expéditeur des milliers de fois
+      if (contactSeen.has(key)) continue;
+      if (contactSeen.size > 20000) contactSeen.clear();
+      contactSeen.add(key);
       if (contactQueue.length >= CONTACT_QUEUE_MAX) { console.error('contacts : file pleine, contact ignoré'); break; }
       contactQueue.push(c);
     }
@@ -108,7 +114,7 @@ function enqueueContacts(list) {
 async function collectGroups() {
   try {
     for (let i = 0; i < 60 && !(state.status === 'connected' && state.groups); i++) await wait(500);
-    enqueueContacts((state.groups ?? []).map((g) => ({ id: g.jid, subject: g.name })));
+    enqueueContacts(groupContacts(rawGroups));
   } catch (e) { console.error('contacts groupes :', e.message); }
 }
 
@@ -145,7 +151,8 @@ async function connect() {
   sock.ev.on('connection.update', async (u) => {
     if (u.qr) await pushState({ status: 'qr', qr: await QRCode.toDataURL(u.qr, { margin: 1, width: 280 }), phone: null });
     if (u.connection === 'open') {
-      const groups = Object.values(await sock.groupFetchAllParticipating().catch(() => ({}))).map((g) => ({ jid: g.id, name: g.subject || g.name || '' }));
+      rawGroups = await sock.groupFetchAllParticipating().catch(() => ({}));
+      const groups = Object.values(rawGroups).map((g) => ({ jid: g.id, name: g.subject || g.name || '' }));
       await pushState({ status: 'connected', qr: null, phone: jidNormalizedUser(sock.user.id).split('@')[0].split(':')[0], groups });
       schedulePush();
       log('connecté');
@@ -175,11 +182,19 @@ async function connect() {
   // Annuaire (écouteurs isolés, ne touchent ni connexion ni messages) : toute erreur est journalisée.
   sock.ev.on('contacts.upsert', (list) => { try { enqueueContacts(list); } catch (e) { console.error('contacts.upsert :', e.message); } });
   sock.ev.on('contacts.update', (list) => { try { enqueueContacts(list); } catch (e) { console.error('contacts.update :', e.message); } });
-  sock.ev.on('messaging-history.set', ({ contacts }) => { try { if (contacts?.length) enqueueContacts(contacts); } catch (e) { console.error('contacts historique :', e.message); } });
+  sock.ev.on('messaging-history.set', ({ contacts, chats, messages }) => {
+    try {
+      if (contacts?.length) enqueueContacts(contacts);
+      enqueueContacts(chatContacts(chats));
+      for (const m of messages ?? []) enqueueContacts(senderContacts(m)); // noms (pushName) du passé
+    } catch (e) { console.error('contacts historique :', e.message); }
+  });
+  sock.ev.on('chats.upsert', (chats) => { try { enqueueContacts(chatContacts(chats)); } catch (e) { console.error('chats.upsert :', e.message); } });
   sock.ev.on('connection.update', (u) => { try { if (u.connection === 'open') collectGroups(); } catch (e) { console.error('contacts groupes :', e.message); } });
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     const ownJid = normalizeOwnJid(sock.user?.id);
     for (const m of messages) {
+      try { enqueueContacts(senderContacts(m)); } catch (e) { console.error('contacts expéditeur :', e.message); }
       const h = historyEntry({ type, m, ownJid, sent, disabledChats });
       if (h) { try { await call('/history', 'POST', h); } catch (e) { console.error('history :', e.message); } } // perte acceptée, pas de file
       let au = null;
@@ -200,6 +215,14 @@ async function connect() {
   });
 }
 
+// Resynchronisation à la demande : retélécharge l'état applicatif (contactAction -> contacts.upsert) et les groupes.
+async function resyncContacts() {
+  log('resync contacts demandée');
+  await sock.resyncAppState(ALL_WA_PATCH_NAMES, true);
+  rawGroups = await sock.groupFetchAllParticipating().catch(() => rawGroups);
+  enqueueContacts(groupContacts(rawGroups));
+}
+
 // ---- Envoi : file du Worker, toutes les 5 s ----
 async function loop() {
   for (;;) {
@@ -207,7 +230,8 @@ async function loop() {
     await refreshHistoryChats();
     if (loggedOut || state.status !== 'connected') continue;
     try {
-      const { messages } = await call('/claim', 'POST', {});
+      const { messages, resync } = await call('/claim', 'POST', {});
+      if (resync) resyncContacts().catch((e) => console.error('resync contacts :', e.message));
       await deliverBatch({
         send: (m) => sendRecorded({ send: (g, c) => sock.sendMessage(g, c), sent }, m),
         report: (b) => call('/sent', 'POST', b),

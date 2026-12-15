@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { hasTag, pushContext, takeContext, contactEntries } from './context.mjs';
+import { hasTag, pushContext, takeContext, contactEntries, senderContacts, groupContacts, chatContacts } from './context.mjs';
 
 test('12 untagged then tagged: last 10 untagged, without the tagged one', () => {
   const b = new Map();
@@ -296,7 +296,7 @@ test('contactEntries: contact, @lid, groupe', () => {
   assert.deepEqual(r, [
     { jid: '212600000001@s.whatsapp.net', name: 'Ali', phone: '212600000001', kind: 'contact' },
     { jid: '999@lid', name: 'Biz', phone: '212600000002', kind: 'contact' },
-    { jid: '888@lid', name: 'Push', phone: '212600000003', kind: 'contact' },
+    { jid: '888@lid', name: 'Push', phone: '212600000003', kind: 'contact', weak: true },
     { jid: '123-456@g.us', name: 'Équipe', phone: '', kind: 'group' },
   ]);
 });
@@ -340,4 +340,21 @@ test('self-chat: forwarded message is ignored', () => {
   const m = dm({ key: { remoteJid: OWN, fromMe: true }, text: 'transféré' });
   m.message = { extendedTextMessage: { text: 'transféré', contextInfo: { isForwarded: true } } };
   assert.deepEqual(classifyMessage({ type: 'notify', m, ownJid: OWN, sent: createSentMemory() }), { action: 'ignore' });
+});
+
+test('senderContacts: expéditeur de groupe sous @lid ET numéro, nom faible ; ignore fromMe/sans nom', () => {
+  const m = { key: { remoteJid: 'g@g.us', participant: '115418773647518@lid', participantAlt: '212600000001@s.whatsapp.net' }, pushName: 'Hind Ratib' };
+  const r = contactEntries(senderContacts(m));
+  assert.deepEqual(r.map((c) => [c.jid, c.name, c.phone, c.weak]), [['115418773647518@lid', 'Hind Ratib', '212600000001', true], ['212600000001@s.whatsapp.net', 'Hind Ratib', '212600000001', true]]);
+  assert.deepEqual(senderContacts({ ...m, key: { ...m.key, fromMe: true } }), []);
+  assert.deepEqual(senderContacts({ ...m, pushName: '' }), []);
+});
+
+test('groupContacts: groupe + participants (numéro et @lid), sans nom', () => {
+  const r = contactEntries(groupContacts({ 'g@g.us': { id: 'g@g.us', subject: 'Équipe', participants: [{ id: '777@lid', phoneNumber: '212600000005@s.whatsapp.net' }, { id: '212600000006@s.whatsapp.net', lid: '888@lid' }, { id: 'x' }] } }));
+  assert.deepEqual(r.map((c) => [c.jid, c.name, c.phone]), [['g@g.us', 'Équipe', ''], ['777@lid', '', '212600000005'], ['212600000005@s.whatsapp.net', '', '212600000005'], ['212600000006@s.whatsapp.net', '', '212600000006'], ['888@lid', '', '212600000006']]);
+});
+test('chatContacts: conversations ouvertes, nom privé faible, groupe nommé', () => {
+  const r = contactEntries(chatContacts([{ id: '212600000007@s.whatsapp.net', name: 'Sara' }, { id: 'g2@g.us', name: 'Bénévoles' }, { id: 'status@broadcast' }, null]));
+  assert.deepEqual(r.map((c) => [c.jid, c.name, c.weak ?? false, c.kind]), [['212600000007@s.whatsapp.net', 'Sara', true, 'contact'], ['g2@g.us', 'Bénévoles', false, 'group']]);
 });

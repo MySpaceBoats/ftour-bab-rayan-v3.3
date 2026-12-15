@@ -38,6 +38,22 @@ describe("wa-contacts", () => {
         expect((await searchContacts(d, "6222222")).map(c => c.jid)).toEqual(["2@s.whatsapp.net"]);
         expect(await searchContacts(d, "zzz")).toEqual([]);
     });
+    it("weak (pushName) names are ~-prefixed, never overwrite a real name, and are searchable by @lid digits", async () => {
+        await upsertContacts(d, [{ jid: "1@s.whatsapp.net", name: "Hind", phone: "1" }], 1);
+        await upsertContacts(d, [{ jid: "1@s.whatsapp.net", name: "Fake", weak: true }, { jid: "115418773647518@lid", name: "Hind Ratib", weak: true }], 2);
+        expect((await searchContacts(d, "hind")).map(c => c.name).sort()).toEqual(["Hind", "~Hind Ratib"]);
+        expect((await searchContacts(d, "115418773647518")).map(c => c.jid)).toEqual(["115418773647518@lid"]);
+        await upsertContacts(d, [{ jid: "115418773647518@lid", name: "Hind R.", weak: true }], 3);
+        expect((await searchContacts(d, "115418773647518"))[0].name).toBe("~Hind R.");
+    });
+
+    it("people seen only in group history are found and sendable", async () => {
+        await d.prepare("INSERT INTO wa_history(chat_jid, wa_id, phone, sender_name, text, ts, created_at) VALUES ('g@g.us','w1','212600000009','~Nayla Bennani','x',1,1)").run();
+        const r = await searchContacts(d, "nayla");
+        expect(r[0].jid).toBe("212600000009@s.whatsapp.net");
+        expect(await knownJid(d, r[0].jid)).not.toBeNull();
+    });
+
     it("knownJid via directory or history", async () => {
         await upsertContacts(d, [{ jid: "a@s.whatsapp.net", name: "A" }], 1);
         expect(await knownJid(d, "a@s.whatsapp.net")).toMatchObject({ name: "A" });

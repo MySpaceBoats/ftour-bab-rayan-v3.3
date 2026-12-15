@@ -7,7 +7,7 @@ import type { GhEnv } from "./superassistant-tools";
 import { chatStatus, disableChat, enableChat, disabledChats, parseHistoryCommand, recordHistory } from "./wa-history";
 import { ACTIONS } from "./jarvis-registry";
 import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, base64Bytes, spokenTrigger, transcribe } from "./wa-audio";
-import { upsertContacts } from "./wa-contacts";
+import { takeResync, upsertContacts } from "./wa-contacts";
 import { cancelAction, claimForExecution, finishAction, pendingFor } from "./jarvis-actions";
 
 const dayMonth = (ms: number) => new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Casablanca", day: "2-digit", month: "2-digit" }).format(new Date(ms));
@@ -244,7 +244,7 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
         }
         if (route === "/claim" && request.method === "POST") {
             const rows = await store.claimOutbox(db, now, 5, Number(env.WA_DAILY_MAX) || 0);
-            return json({ messages: rows.map(r => ({ id: r.id, group: r.group_jid, text: r.text, typingMs: typingMs(r.text) })) });
+            return json({ messages: rows.map(r => ({ id: r.id, group: r.group_jid, text: r.text, typingMs: typingMs(r.text) })), resync: await takeResync(db) });
         }
         if (route === "/sent" && request.method === "POST") {
             if (typeof body.id !== "number" || typeof body.ok !== "boolean") return json({ error: "Champs invalides" }, 400);

@@ -160,7 +160,46 @@ export function contactEntries(list) {
     const group = jid.endsWith('@g.us');
     const name = String((group ? c.subject || c.name : c.name || c.verifiedName || c.notify) ?? '').slice(0, 120);
     const phone = group ? '' : digits(jid.endsWith('@s.whatsapp.net') ? jid : c.phoneNumber);
-    out.push({ jid, name, phone, kind: group ? 'group' : 'contact' });
+    const weak = !group && !c.name && !c.verifiedName && !!c.notify; // pushName seul : le Worker le marque « ~ » (jamais prioritaire)
+    out.push({ jid, name, phone, kind: group ? 'group' : 'contact', ...(weak ? { weak: true } : {}) });
   }
   return out;
+}
+
+// Groupes Baileys (groupFetchAllParticipating) -> groupe + participants (numéro et/ou @lid, sans nom : le nom vient des messages ou du carnet).
+export function groupContacts(groups) {
+  const out = [];
+  for (const g of Object.values(groups ?? {})) {
+    if (typeof g?.id !== 'string') continue;
+    out.push({ id: g.id, subject: g.subject || g.name || '' });
+    for (const p of Array.isArray(g.participants) ? g.participants : []) {
+      const ids = [p?.id, p?.phoneNumber, p?.lid].filter((j) => typeof j === 'string' && /@(s\.whatsapp\.net|lid)$/.test(j)).map((j) => j.replace(/:\d+@/, '@'));
+      const pn = ids.find((j) => j.endsWith('@s.whatsapp.net'));
+      for (const id of new Set(ids)) out.push({ id, ...(pn ? { phoneNumber: pn } : {}) });
+    }
+  }
+  return out;
+}
+
+// Conversations déjà ouvertes (chats.upsert / messaging-history.set) : le nom d'une discussion privée peut être un pushName, donc faible (« ~ »).
+export function chatContacts(chats) {
+  const out = [];
+  for (const c of Array.isArray(chats) ? chats : []) {
+    const id = typeof c?.id === 'string' ? c.id.replace(/:\d+@/, '@') : '';
+    const name = String(c?.name ?? c?.displayName ?? '').trim();
+    if (!/@(s\.whatsapp\.net|lid|g\.us)$/.test(id)) continue;
+    out.push(id.endsWith('@g.us') ? { id, subject: name } : { id, notify: name, ...(c.pnJid ? { phoneNumber: c.pnJid } : {}) });
+  }
+  return out;
+}
+
+// Expéditeur d'un message reçu (groupe ou privé) -> entrées pour contactEntries : un contact vu seulement en groupe entre dans l'annuaire (sous son jid @lid ET son numéro).
+export function senderContacts(m) {
+  const name = String(m?.pushName ?? '').trim();
+  if (!name || m?.key?.fromMe) return [];
+  const chat = m.key?.remoteJid ?? '';
+  const ids = chat.endsWith('@g.us') ? [m.key.participant, m.key.participantAlt] : [chat, m.key.remoteJidAlt];
+  const jids = [...new Set(ids.filter((j) => typeof j === 'string' && /@(s\.whatsapp\.net|lid)$/.test(j)).map((j) => j.replace(/:\d+@/, '@')))];
+  const pn = jids.find((j) => j.endsWith('@s.whatsapp.net'));
+  return jids.map((id) => ({ id, notify: name, ...(pn ? { phoneNumber: pn } : {}) }));
 }
