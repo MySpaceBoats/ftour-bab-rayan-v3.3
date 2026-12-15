@@ -153,7 +153,8 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
             ]);
             console.log(`jarvis: réponse en ${Date.now() - t0} ms${reply === SLOW ? " (délai dépassé)" : ""}`);
             if (reply) await store.enqueue(db, m.group, neutralizeTag(reply), now);
-        } catch {
+        } catch (e) {
+            console.error("jarvis: échec du traitement", e instanceof Error ? `${e.name}: ${e.message}\n${e.stack?.split("\n").slice(1, 4).join("\n")}` : e);
             try { await store.enqueue(db, m.group, FAILURE, now); } catch { /* never throw out of waitUntil */ }
         }
     })();

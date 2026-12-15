@@ -16,7 +16,7 @@ const env = (db: any) => ({ GITHUB_TOKEN: "tok", GITHUB_REPO: "o/r", DB: db });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("registre", () => {
-    it("clés exactes", () => expect(Object.keys(ACTIONS)).toEqual(["day_set_open", "day_set_capacity", "site_pr", "wa_send", "cf_purge_cache", "cf_rollback", "site_deploy", "email_send", "email_retry", "gh_pr", "gh_merge", "gh_workflow", "cf_dns_add", "cf_dns_update", "cf_dns_delete", "cf_email_routing", "sh_run", "mail_send", "mail_move", "file_delete", "vault_export"]));
+    it("clés exactes", () => expect(Object.keys(ACTIONS)).toEqual(["day_set_open", "day_set_capacity", "site_pr", "wa_send", "cf_purge_cache", "cf_rollback", "site_deploy", "email_send", "email_retry", "gh_pr", "gh_merge", "gh_workflow", "cf_dns_add", "cf_dns_update", "cf_dns_delete", "cf_email_routing", "sh_run", "mail_send", "mail_move", "file_delete", "vault_export", "wa_member_add"]));
     it("kind inconnu refusé", async () => {
         expect((await validateAction("nope", {}, "admin", await setup())).ok).toBe(false);
     });
@@ -234,5 +234,15 @@ describe("mail : validation", () => {
         expect((await v("mail_move", { box: "a@myspace.boats", uid: 4, to: "Trash" })).ok).toBe(true);
         expect((await v("mail_move", { box: "a@myspace.boats", uid: 0, to: "Trash" })).ok).toBe(false);
         expect((await v("mail_move", { box: "afest@brighterminds.fr", uid: 4, to: "Trash" })).ok).toBe(false);
+    });
+});
+
+describe("wa_member_add", () => {
+    it("valide numéro et nom, retire le ~, refuse les membres simples", async () => {
+        const db = await setup();
+        const v = await validateAction("wa_member_add", { phone: "+212 660-139913", name: "~Hind Ratib" }, "admin", db);
+        expect(v.ok && v.payload).toEqual({ phone: "212660139913", name: "Hind Ratib" });
+        expect((await validateAction("wa_member_add", { phone: "12", name: "X" }, "admin", db)).ok).toBe(false);
+        expect((await validateAction("wa_member_add", { phone: "0660139913", name: "X" }, "member", db)).ok).toBe(false);
     });
 });

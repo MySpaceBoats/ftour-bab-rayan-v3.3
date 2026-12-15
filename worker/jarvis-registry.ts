@@ -2,7 +2,8 @@
 import type { D1Like } from "./gallery-d1";
 import { activeEdition } from "./editions-d1";
 import { knownJid } from "./wa-contacts";
-import { enqueue } from "./wa-store";
+import { addMember, enqueue, memberByPhone } from "./wa-store";
+import { normalizePhone } from "./wa-core";
 import { READ_DENY, WRITE_DENY, dispatchWorkflow, tools, type GhEnv } from "./superassistant-tools";
 import { exportVault } from "./vault-export";
 import { deleteFile, fileName } from "./jarvis-files";
@@ -367,6 +368,25 @@ ACTIONS.vault_export = {
     minLevel: "admin",
     validate: () => ({ ok: true, payload: {}, summary: "Exporter maintenant la mémoire de Jarvis (notes, tâches, événements, rappels, dépôts, fichiers, historique WhatsApp hors opt-out) vers le coffre Obsidian du dépôt GitHub privé jarvis-memory" }),
     run: async env => `Export du coffre : ${await exportVault(env, env.DB, Date.now())}`,
+};
+
+// Ajout d'un membre (niveau « member », lecture seule) : l'élévation en admin reste réservée à la page admin.
+ACTIONS.wa_member_add = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        const phone = o && typeof o.phone === "string" ? normalizePhone(o.phone) : "";
+        if (!phone) return bad("phone : numéro invalide (ex. +212 660139913)");
+        if (typeof o.name !== "string" || !o.name.trim() || o.name.trim().length > 80 || !noCtl(o.name)) return bad("name : 1 à 80 caractères");
+        const name = o.name.trim().replace(/^~+/, "").trim();
+        return { ok: true, payload: { phone, name }, summary: `Ajouter ${safeTxt(name)} (+${phone}) comme membre du module WhatsApp Jarvis (lecture seule, niveau membre)` };
+    },
+    async run(env, p) {
+        const phone = String(p.phone), cur = await memberByPhone(env.DB, phone);
+        if (cur?.level === "admin") throw new Error(`${cur.name} est déjà administrateur : rien changé`);
+        await addMember(env.DB, { phone, name: String(p.name), level: "member" });
+        return `${p.name} (+${phone}) est maintenant membre${cur ? " (nom mis à jour)" : ""}`;
+    },
 };
 
 export async function validateAction(kind: string, payload: unknown, level: "member" | "admin", db: D1Like): Promise<Valid> {
