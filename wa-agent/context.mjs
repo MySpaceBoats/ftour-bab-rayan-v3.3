@@ -68,7 +68,10 @@ export function classifyMessage({ type, m, ownJid, sent }) {
   if (m.key.fromMe) {
     if (!ownJid || sent.hasId(id) || sent.hasText(text)) return { action: 'ignore' };
     // Self-chat (conversation avec soi-même) : commande sans balise ; le Worker exige le tag, on le préfixe. `self` n'est posé que ici (jamais déduit du texte).
-    if (!isGroup && peer === ownJid) return { action: 'inbox', payload: { id, group, from: ownJid, text: hasTag(text) ? text : `#mrjar ${text}`, self: true } };
+    if (!isGroup && peer === ownJid) {
+      if (m.message?.extendedTextMessage?.contextInfo?.isForwarded === true) return { action: 'ignore' };
+      return { action: 'inbox', payload: { id, group, from: ownJid, text: hasTag(text) ? text : `#mrjar ${text}`, self: true } };
+    }
     if (!hasTag(text)) return { action: 'ignore' };
     return { action: 'inbox', payload: { id, group, from: ownJid, text } };
   }

@@ -494,6 +494,11 @@ describe("mot d'appel hey jarvis", () => {
         await s.enqueue(d, G, "hey jarvis salut", NOW - 60_000);
         expect(await handleInbound(d, msg({ id: "j3", text: "hey jarvis salut" }), NOW)).toBe("ignored");
     });
+    it("ignores the tagged self-chat echo of an untagged outbox text", async () => {
+        await s.enqueue(d, G, "Voici la réponse de Jarvis", NOW - 60_000);
+        expect(await handleInbound(d, msg({ id: "e9", text: "#mrjar Voici la réponse de Jarvis", self: true } as any), NOW)).toBe("ignored");
+        expect(await queued()).toEqual(["Voici la réponse de Jarvis"]);
+    });
     it("neutralizes the call phrase in model replies", async () => {
         await handleInbound(d, msg({ id: "j4" }), NOW, async () => "Dites Hey Jarvis, oui 7");
         expect(await queued()).toEqual(["Dites hey-jarvis, oui 7"]);

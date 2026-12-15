@@ -335,3 +335,9 @@ test('untagged fromMe in another chat or group stays ignored; tagged one has no 
 test('self-chat third party (not fromMe) unchanged: untagged ignored', () => {
   assert.equal(classifyMessage({ type: 'notify', m: dm({ key: { remoteJid: OWN }, text: 'salut' }), ownJid: OWN, sent: createSentMemory() }).action, 'ignore');
 });
+
+test('self-chat: forwarded message is ignored', () => {
+  const m = dm({ key: { remoteJid: OWN, fromMe: true }, text: 'transféré' });
+  m.message = { extendedTextMessage: { text: 'transféré', contextInfo: { isForwarded: true } } };
+  assert.deepEqual(classifyMessage({ type: 'notify', m, ownJid: OWN, sent: createSentMemory() }), { action: 'ignore' });
+});

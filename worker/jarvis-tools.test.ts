@@ -341,6 +341,11 @@ describe("propose_action wa_send : self-chat seulement", () => {
             expect(((await db.prepare("SELECT COUNT(*) AS n FROM wa_outbox").first()) as any).n).toBe(0);
         }
     });
+    it("refusé si kind n'est pas une chaîne (tableau) hors self-chat", async () => {
+        const { db, run } = await prep(false, "120363@g.us");
+        await expect(run({ ...P, kind: ["wa_send"] })).rejects.toThrow("Envoi possible seulement depuis ta conversation avec toi-même");
+        expect(await n(db)).toBe(0);
+    });
     it("accepté depuis le self-chat ; annonce dans le self-chat, jamais dans le groupe", async () => {
         const { db, run } = await prep(true);
         await run(P);

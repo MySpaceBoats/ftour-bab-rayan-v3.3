@@ -95,7 +95,8 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
     const recentOut = await db.prepare("SELECT text FROM wa_outbox WHERE group_jid=? AND created_at > ? ORDER BY id DESC LIMIT 100")
         .bind(m.group, now - ECHO_GAP).all<{ text: string }>();
     const nt = norm(m.text);
-    if (recentOut.results.some(r => norm(r.text) === nt)) return "ignored";
+    const nu = norm(stripTag(m.text)); // self-chat : le conteneur préfixe « #mrjar », les envois de Jarvis sont stockés sans tag
+    if (recentOut.results.some(r => { const o = norm(r.text); return o === nt || o === nu; })) return "ignored";
     const phone = phoneFromJid(m.from);
     const member = phone ? await store.memberByPhone(db, phone) : null;
     // Hors groupe configuré (autres groupes, conversations individuelles) : un non-membre n'obtient aucune trace ni réponse (silence total).
