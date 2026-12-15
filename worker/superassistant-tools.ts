@@ -36,6 +36,8 @@ async function gh(env: GhEnv, path: string, opt: RequestInit = {}): Promise<any>
   if (!r.ok) throw new Error(`GitHub ${r.status}: ${j?.message ?? "erreur"}`);
   return j;
 }
+/** Appel API GitHub avec le jeton du compte propriétaire de GITHUB_REPO (lecture de listes, arbres, blobs). */
+export const ghApi = gh;
 const post = (env: GhEnv, path: string, body: unknown, method = "POST") => gh(env, path, { method, body: JSON.stringify(body) });
 const enc = encodeURIComponent;
 

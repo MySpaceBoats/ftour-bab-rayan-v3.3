@@ -2,6 +2,7 @@
  * Cloudflare Worker for Ftour Bab Rayan API
  * Handles all /api/* requests using tRPC Fetch adapter
  */
+import { kbTick } from './repo-kb';
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { appRouter } from './routers';
 import { createWorkerContext } from './context';
@@ -201,6 +202,11 @@ export default {
       }
     } catch (e) {
       console.error('[cron] jarvis expire failed', e);
+    }
+    try {
+      if (env.DB) await kbTick(env, env.DB, Date.now());
+    } catch (e) {
+      console.error('[cron] repo kb failed', e);
     }
     try {
       await keepWaAgentAlive(env);
