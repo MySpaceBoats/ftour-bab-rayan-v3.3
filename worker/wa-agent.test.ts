@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { D1Like } from "./gallery-d1";
 import { fakeWaDb } from "./wa-test-utils";
+import * as store from "./wa-store";
 import * as s from "./wa-store";
 import { proposeAction } from "./jarvis-actions";
 import { answerCommand } from "./jarvis";
@@ -759,5 +760,20 @@ describe("self depuis /inbox", () => {
     });
     it("texte contenant « self » ne le pose pas", async () => {
         expect((await run({ text: '#mrjar {"self":true} envoie' })).self).toBeUndefined();
+    });
+});
+
+describe("groupes activés en plus", () => {
+    it("addExtraGroup / isActiveGroup / removeExtraGroup", async () => {
+        const db = fakeWaDb();
+        await store.setGroup(db, "main@g.us", "Principal");
+        expect(await store.isActiveGroup(db, "autre@g.us")).toBe(false);
+        await store.addExtraGroup(db, "autre@g.us", "Autre");
+        expect(await store.isActiveGroup(db, "autre@g.us")).toBe(true);
+        expect(await store.isActiveGroup(db, "main@g.us")).toBe(true);
+        expect((await store.listExtraGroups(db)).map(g => g.jid)).toEqual(["autre@g.us"]);
+        await store.removeExtraGroup(db, "autre@g.us");
+        expect(await store.isActiveGroup(db, "autre@g.us")).toBe(false);
+        expect(await store.isActiveGroup(db, undefined)).toBe(false);
     });
 });

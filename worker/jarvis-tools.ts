@@ -141,7 +141,7 @@ function buildTools(db: D1Like, actor: Actor, now: number, chat?: string, ext: E
                 if (!v.ok) throw new Error(v.error);
                 const id = await proposeAction(db, { kind, payload: v.payload, summary: v.summary, author: { phone: actor.phone, level: actor.level } }, now);
                 // Le serveur annonce lui-même le résumé canonique (le modèle ne le reformule pas).
-                const group = kind === "wa_send" ? (chat ? { jid: chat } : null) : await store.getGroup(db);
+                const group = kind === "wa_send" || (chat?.endsWith("@g.us") && await store.isActiveGroup(db, chat)) ? (chat ? { jid: chat } : null) : await store.getGroup(db);
                 const ann = `Proposition #${id} : ${v.summary} — répondez « #mrjar oui ${id} » ou « #mrjar non ${id} » dans 10 minutes.`;
                 let announced = false;
                 if (group) { try { await store.enqueue(db, group.jid, ann, now); announced = true; } catch (e) { console.error("jarvis: annonce de la proposition impossible", id, e); } }

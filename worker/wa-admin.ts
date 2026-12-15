@@ -37,6 +37,7 @@ export async function handleWaAdminRequest(request: Request, env: Env, cors: Rec
         return json({
             state: { status: st.status, qr: st.qr, phone: st.phone, groups: st.groups, pausedUntil: st.paused_until },
             group: await store.getGroup(db),
+            extraGroups: await store.listExtraGroups(db).catch(() => []),
             members: await store.listMembers(db),
             sentToday: await store.sentLast24h(db, now),
             actions,
@@ -60,6 +61,16 @@ export async function handleWaAdminRequest(request: Request, env: Env, cors: Rec
                 const st = await store.getState(db);
                 if (!st.groups.some(g => g.jid === b.jid)) return json({ error: "Groupe inconnu" }, 400);
                 await store.setGroup(db, b.jid, name);
+                return json({ ok: true });
+            }
+            case "group:add":
+            case "group:remove": {
+                if (!isStr(b.jid) || !b.jid.endsWith("@g.us")) return json({ error: "Groupe invalide" }, 400);
+                if (b.action === "group:remove") { await store.removeExtraGroup(db, b.jid); return json({ ok: true }); }
+                const st = await store.getState(db);
+                if (!st.groups.some(g => g.jid === b.jid)) return json({ error: "Groupe inconnu" }, 400);
+                if (!name || name.length > 80) return json({ error: "Nom invalide" }, 400);
+                await store.addExtraGroup(db, b.jid, name);
                 return json({ ok: true });
             }
             case "member:add": {

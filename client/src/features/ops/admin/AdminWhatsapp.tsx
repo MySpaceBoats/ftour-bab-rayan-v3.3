@@ -20,6 +20,7 @@ type Level = "member" | "admin";
 type WaData = {
     state: { status: string; qr: string | null; phone: string | null; groups: { jid: string; name: string }[]; pausedUntil: number | null };
     group: { jid: string; name: string } | null;
+    extraGroups?: { jid: string; name: string }[];
     members: { phone: string; name: string; level: Level }[];
     sentToday: number;
     actions: JarvisAction[];
@@ -194,6 +195,21 @@ export default function AdminWhatsapp() {
                             <option value="" disabled>Choisir un groupe…</option>
                             {st?.groups.map(g => <option key={g.jid} value={g.jid}>{g.name || g.jid}</option>)}
                         </select>
+                        {st && st.groups.length > 1 && (
+                            <fieldset className="space-y-1 pt-2">
+                                <legend className="text-sm font-medium">Autres groupes où Jarvis répond</legend>
+                                {st.groups.filter(g => g.jid !== data?.group?.jid).map(g => {
+                                    const on = !!data?.extraGroups?.some(x => x.jid === g.jid);
+                                    return (
+                                        <label key={g.jid} className="flex items-center gap-2 text-sm">
+                                            <input type="checkbox" checked={on} disabled={busy}
+                                                onChange={() => void act({ action: on ? "group:remove" : "group:add", jid: g.jid, name: g.name || g.jid }, on ? "Groupe désactivé" : "Groupe activé")} />
+                                            {g.name || g.jid}
+                                        </label>
+                                    );
+                                })}
+                            </fieldset>
+                        )}
                         {st && st.groups.length === 0 && <p className="text-sm text-muted-foreground">Aucun groupe détecté : ajoutez le numéro dans un groupe WhatsApp.</p>}
                     </CardContent>
                 </Card>

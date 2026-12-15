@@ -91,7 +91,7 @@ function normalizeGroups(list: unknown[]): { jid: string; name: string }[] {
 export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?: AnswerFn, waitUntil?: WaitUntil, env?: ExecEnv): Promise<"ignored" | "duplicate" | "refused" | "replied"> {
     const group = await store.getGroup(db);
     if (!hasTag(m.text)) return "ignored";
-    const configured = !!group && group.jid === m.group;
+    const configured = (!!group && group.jid === m.group) || (m.group.endsWith("@g.us") && await store.isActiveGroup(db, m.group));
     // Écho d'un envoi de Jarvis (même groupe, 15 dernières minutes) : jamais une commande, même tagué.
     const recentOut = await db.prepare("SELECT text FROM wa_outbox WHERE group_jid=? AND created_at > ? ORDER BY id DESC LIMIT 100")
         .bind(m.group, now - ECHO_GAP).all<{ text: string }>();
