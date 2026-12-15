@@ -342,8 +342,25 @@ describe("budget en dollars par commande", () => {
     });
     it("0 = illimité, JARVIS_BUDGET_USD réglable", async () => {
         fetchMock.mockResolvedValueOnce(withCost({ content: "", tool_calls: [call] }, 50)).mockResolvedValueOnce(withCost({ content: "Fini." }, 50));
-        expect(await answerCommand({ ...ENV, JARVIS_BUDGET_USD: "0" }, fakeWaDb(), { actor, text: "#mrjar a", context: [] }, NOW)).toBe("Fini.");
+        expect(await answerCommand({ ...ENV, JARVIS_BUDGET_USD: "0", JARVIS_DAILY_USD: "0" }, fakeWaDb(), { actor, text: "#mrjar a", context: [] }, NOW)).toBe("Fini.");
         fetchMock.mockResolvedValueOnce(withCost({ content: "Court." }, 0.01));
         expect(await answerCommand({ ...ENV, JARVIS_BUDGET_USD: "0.05" }, fakeWaDb(), { actor, text: "#mrjar b", context: [] }, NOW)).toBe("Court.");
+    });
+});
+
+describe("plafond quotidien total", () => {
+    const withCost = (message: object, cost: number) => new Response(JSON.stringify({ choices: [{ message }], usage: { cost } }), { status: 200 });
+    it("cumule les commandes du jour, bloque sans appeler le modèle, silencieux pour une tâche planifiée", async () => {
+        const db = fakeWaDb(), env = { ...ENV, JARVIS_DAILY_USD: "1" };
+        fetchMock.mockResolvedValueOnce(withCost({ content: "Un." }, 0.7));
+        expect(await answerCommand(env, db, { actor, text: "#mrjar a", context: [] }, NOW)).toBe("Un.");
+        fetchMock.mockResolvedValueOnce(withCost({ content: "Deux." }, 0.6)); // reste 0,3 $ : budget de la commande plafonné, appel passe puis dépasse
+        expect(await answerCommand(env, db, { actor, text: "#mrjar b", context: [] }, NOW)).toContain("Deux.");
+        fetchMock.mockClear();
+        expect(await answerCommand(env, db, { actor, text: "#mrjar c", context: [] }, NOW)).toContain("Plafond quotidien de 1 $ atteint");
+        expect(await answerCommand(env, db, { actor, text: "#mrjar c", context: [], quiet: true }, NOW)).toBe("");
+        expect(fetchMock).not.toHaveBeenCalled();
+        fetchMock.mockResolvedValueOnce(withCost({ content: "Demain." }, 0.1)); // jour suivant : compteur remis à zéro
+        expect(await answerCommand(env, db, { actor, text: "#mrjar d", context: [] }, NOW + 24 * 3600_000)).toBe("Demain.");
     });
 });
