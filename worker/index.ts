@@ -41,6 +41,7 @@ export interface Env {
   HUB_CHAT?: import('./hub').ChatNamespace;
   SUPPORT_NOTIFY_EMAIL?: string;
   OPENROUTER_API_KEY?: string;
+  JARVIS_MODEL?: string;
   AI_MODELS?: string;
   MODERATION_ADMIN_EMAIL?: string;
   /** Overrides d1-tables.ts: comma list of Supabase tables served from D1, or "none" (instant rollback lever). */
@@ -50,6 +51,15 @@ export interface Env {
   /** Public origin of this Worker for /media URLs (default: its workers.dev URL, see media-r2.ts). */
   MEDIA_BASE_URL?: string;
   GALLERY_MEDIA?: R2Like;
+  /** WhatsApp (Jarvis): bearer secret of the agent, AES key (base64) for the sealed session, daily send cap. */
+  WA_AGENT_SECRET?: string;
+  WA_SESSION_KEY?: string;
+  WA_DAILY_MAX?: string;
+  /** WhatsApp container (Durable Object namespace) and public Worker origin the agent calls back. */
+  WA_AGENT?: DurableObjectNamespace;
+  WA_AGENT_API?: string;
+  /** Workers AI (Whisper) : transcription des vocaux WhatsApp. Absent : /audio répond ignored. */
+  AI?: Ai;
 }
 
 import type { D1Like, R2Like } from './gallery-d1';
@@ -57,8 +67,16 @@ import { editionFilter } from './editions-d1';
 import { handleMediaRequest } from './media-r2';
 import { handleHubRequest } from './hub';
 import { handleSuperAssistantRequest } from './superassistant';
+import { handleWaAgentRequest } from './wa-agent';
+import { handleWaAdminRequest } from './wa-admin';
+import { handlePmAdminRequest } from './pm-admin';
+import { purgeInbox } from './wa-store';
+import { sendDueReminders } from './pm-reminders';
+import { expireOld } from './jarvis-actions';
+import { keepWaAgentAlive } from './wa-container';
 export { HubChat } from './hub-chat';
 export { Sandbox } from '@cloudflare/sandbox';
+export { WaAgent } from './wa-container-class';
 
 const MAX_PROOF_FILE_BYTES = 10 * 1024 * 1024;
 const ALLOWED_PROOF_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
@@ -142,23 +160,48 @@ async function ensureRollingOpenDays(env: Env): Promise<void> {
 }
 
 export default {
-  async scheduled(_event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
-    await ensureRollingOpenDays(env);
-    // Volunteer reminders for the next Casablanca day. The cron fires at 23:05 UTC and Morocco is UTC+0 during
-    // Ramadan, UTC+1 otherwise, so +3 h always lands on the upcoming Casablanca day.
-    try {
-      if (env.DB) {
-        const tomorrow = getDateStringInTimeZone(new Date(Date.now() + 3 * 3600_000), DEFAULT_RAMADAN_TIMEZONE);
-        const n = await hubNotify.remindVolunteers(env.DB, hubNotify.mailerFromEnv(env), tomorrow, Date.now());
-        console.log(`[cron] hub reminders for ${tomorrow}: ${n}`);
+  async scheduled(event: ScheduledEvent, env: Env, _ctx: ExecutionContext): Promise<void> {
+    if (event.cron === '5 23 * * *') {
+      await ensureRollingOpenDays(env);
+      // Volunteer reminders for the next Casablanca day. The cron fires at 23:05 UTC and Morocco is UTC+0 during
+      // Ramadan, UTC+1 otherwise, so +3 h always lands on the upcoming Casablanca day.
+      try {
+        if (env.DB) {
+          const tomorrow = getDateStringInTimeZone(new Date(Date.now() + 3 * 3600_000), DEFAULT_RAMADAN_TIMEZONE);
+          const n = await hubNotify.remindVolunteers(env.DB, hubNotify.mailerFromEnv(env), tomorrow, Date.now());
+          console.log(`[cron] hub reminders for ${tomorrow}: ${n}`);
+        }
+      } catch (e) {
+        console.error('[cron] hub reminders failed', e);
       }
-    } catch (e) {
-      console.error('[cron] hub reminders failed', e);
+      try {
+        if (env.DB) await aiD1.purge(env.DB, Date.now());
+      } catch (e) {
+        console.error('[cron] ai purge failed', e);
+      }
+      try {
+        if (env.DB) await purgeInbox(env.DB, Date.now());
+      } catch (e) {
+        console.error('[cron] wa inbox purge failed', e);
+      }
     }
     try {
-      if (env.DB) await aiD1.purge(env.DB, Date.now());
+      if (env.DB) await sendDueReminders(env.DB, Date.now());
     } catch (e) {
-      console.error('[cron] ai purge failed', e);
+      console.error('[cron] pm reminders failed', e);
+    }
+    try {
+      if (env.DB) {
+        const n = await expireOld(env.DB, Date.now());
+        if (n) console.log(`[cron] jarvis actions expired: ${n}`);
+      }
+    } catch (e) {
+      console.error('[cron] jarvis expire failed', e);
+    }
+    try {
+      await keepWaAgentAlive(env);
+    } catch (e) {
+      console.error('[cron] wa keep-alive failed', e);
     }
   },
 
@@ -201,6 +244,12 @@ export default {
 
     const superAssistant = await handleSuperAssistantRequest(request, env, baseCorsHeaders);
     if (superAssistant) return superAssistant;
+    const waAgent = await handleWaAgentRequest(request, env, baseCorsHeaders, p => ctx.waitUntil(p));
+    if (waAgent) return waAgent;
+    const waAdmin = await handleWaAdminRequest(request, env, baseCorsHeaders);
+    if (waAdmin) return waAdmin;
+    const pmAdmin = await handlePmAdminRequest(request, env, baseCorsHeaders);
+    if (pmAdmin) return pmAdmin;
 
     if (url.pathname === '/api/reservations/proof/init' && request.method === 'POST') {
       const supabase = createSupabaseAdmin(env);

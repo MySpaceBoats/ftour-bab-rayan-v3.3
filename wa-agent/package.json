@@ -1,0 +1,7 @@
+{
+  "name": "wa-agent",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" },
+  "dependencies": { "@whiskeysockets/baileys": "7.0.0-rc14", "pino": "^10.0.0", "qrcode": "^1.5.4" }
+}

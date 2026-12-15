@@ -1,0 +1,36 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-12-14T22:07:00Z",
+  "phase": "jarvis-phase4+",
+  "phase_name": "Jarvis WhatsApp agent (phases 2-4 shipped, history feature next)",
+  "phase_dir": ".superpowers/sdd/2026-12-14-jarvis-phase4-actions-avec-confirmation",
+  "status": "paused",
+  "completed_tasks": [
+    {"id": 1, "name": "Phase 2 tasks 1-5 (project mgmt, reminders, admin UI)", "status": "done", "commit": "50f41e6"},
+    {"id": 2, "name": "Phase 3 tasks 1-5 + final review + fix wave", "status": "done", "commit": "e2e7a8c"},
+    {"id": 3, "name": "Phase 4 tasks 1-4 + final review + fix wave (jarvis_actions, registry, propose/confirm OUI, admin card)", "status": "done", "commit": "2997a3d"},
+    {"id": 4, "name": "fromMe tagged messages, read-only members, owner-only writes, all chats (groups+DMs), oui/non rate limit, local phone normalisation", "status": "done", "commit": "260094c"},
+    {"id": 5, "name": "Deploy Worker+wa-agent (version 1769ada0) and push branch", "status": "done", "commit": "260094c"}
+  ],
+  "remaining_tasks": [
+    {"id": 6, "name": "Jarvis conversation-history analysis (opt-in per chat, 30-day retention): spec + plan + SDD + security review", "status": "not_started"},
+    {"id": 7, "name": "Live test of a write with confirmation (#mrjar ferme le jour N, then #mrjar oui / non) and of a DM", "status": "not_started"},
+    {"id": 8, "name": "Optional: site_pr path control-char fix (m2 residual), verify GitHub App rights Contents+PR write", "status": "not_started"}
+  ],
+  "blockers": [],
+  "async_jobs": [],
+  "human_actions_pending": [
+    {"action": "Revoke the OpenRouter key whose NAME was found as a Worker secret name (sk-or-v1-...), delete that mis-named secret, confirm OPENROUTER_API_KEY holds the new key", "context": "key visible in secret list and in session output", "blocking": false},
+    {"action": "Run the live write test in the team group", "context": "owner number 212664...38 is admin in prod", "blocking": false}
+  ],
+  "decisions": [
+    {"decision": "Exclude no_show (restaurant) and absent (volunteers) from figures", "rationale": "owner decision", "phase": "3"},
+    {"decision": "Only owner (level admin AND phone == wa_state.phone) can write/propose/confirm; everyone else read-only", "rationale": "owner decision", "phase": "4"},
+    {"decision": "Jarvis answers in all groups and DMs; unknown senders get silence outside the team group", "rationale": "owner decision", "phase": "4"},
+    {"decision": "Exposure of notes/tasks to members outside the team group kept as-is (accepted risk)", "rationale": "owner chose 'tout comme aujourd'hui'", "phase": "4"},
+    {"decision": "History feature: opt-in per conversation, 30 rolling days retention", "rationale": "owner decision, privacy", "phase": "next"}
+  ],
+  "uncommitted_files": [],
+  "next_action": "Open a fresh session: read memory jarvis-history-feature-decisions and the ledger .superpowers/sdd/2026-12-14-jarvis-phase4-actions-avec-confirmation/progress.md (gitignored, do not delete); write the spec/plan for conversation history; then superpowers:subagent-driven-development with security review.",
+  "context_notes": "Worktree /Users/redasebbani/Documents/Projects/ftour-bab-rayan-jarvis-main, branch feat/jarvis-on-origin-main, pushed at 260094c, deployed version 1769ada0 (D1 pm.sql + jarvis.sql applied in prod). Never push/deploy/write prod D1 without explicit user approval; never read or display secrets; privacy hook refusals: ask the user to run the command with !."
+}

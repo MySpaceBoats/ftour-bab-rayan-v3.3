@@ -144,6 +144,12 @@ export const ROUTE_ROLES: Record<string, readonly Role[]> = {
   // Utilisateurs (super_admin only)
   '/admin/utilisateurs': [ROLES.SUPER_ADMIN],
 
+  // WhatsApp Jarvis
+  '/admin/whatsapp': [ROLES.ADMIN, ROLES.SUPER_ADMIN],
+  '/admin/notes': [ROLES.ADMIN, ROLES.SUPER_ADMIN],
+  '/admin/calendrier-equipe': [ROLES.ADMIN, ROLES.SUPER_ADMIN],
+  '/admin/taches': [ROLES.ADMIN, ROLES.SUPER_ADMIN],
+
   // Dashboard unifié
   '/admin/unified-dashboard': [...ADMIN_BASE, ROLES.ADMIN_BOUTIQUE, ROLES.ADMIN_PATISSERIE, ROLES.ADMIN_TERROIR, ROLES.ADMIN_DONS, ROLES.ADMIN_OPS, ROLES.SCANNER],
 

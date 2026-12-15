@@ -44,6 +44,8 @@ async function sha(env: GhEnv, path: string, ref: string) {
 // Lecture seule : une seule instruction SELECT/WITH, aucun mot-clé d'écriture (D1 n'a pas de mode read-only natif).
 // ponytail: un mot-clé dans un littéral ('update') est refusé aussi — plus strict que nécessaire, reformuler la requête.
 const SQL_WRITE = /\b(insert|update|delete|drop|alter|create|attach|detach|pragma|vacuum|reindex)\b/i;
+// Historique et état WhatsApp : jamais lisibles par ce chat (modèles gratuits, injection possible).
+const WA_PRIVATE = /\b(?:wa_history|wa_chat_history|wa_contacts|wa_state|wa_inbox|wa_outbox)\b/i;
 export function readOnlySql(q: unknown): string {
   const s = String(q ?? "").trim().replace(/;+\s*$/, "");
   if (!/^(select|with)\b/i.test(s) || s.includes(";") || SQL_WRITE.test(s)) throw new Error("requête refusée : une seule instruction SELECT (ou WITH … SELECT) en lecture seule");
@@ -116,7 +118,7 @@ export function tools(env: GhEnv, allow: boolean, shell?: Shell): Tool[] {
     ] as Tool[] : []),
     ...(env.DB ? [
       { name: "query_db", description: `Interroge la base de données de production (Cloudflare D1, SQLite) en lecture seule : ventes, dons, réservations, bénévoles… Une seule instruction SELECT/WITH, ${DB_ROWS} lignes max (agrège avec SUM/COUNT/GROUP BY plutôt que lister).`, parameters: obj({ sql: str("requête SQLite SELECT") }, ["sql"]),
-        run: async (a: Record<string, any>) => { const { results } = await env.DB!.prepare(readOnlySql(a.sql)).all(); return JSON.stringify(results.slice(0, DB_ROWS)) + (results.length > DB_ROWS ? `\n… ${results.length - DB_ROWS} lignes de plus : agrège ou filtre` : ""); } },
+        run: async (a: Record<string, any>) => { if (WA_PRIVATE.test(String(a.sql ?? ""))) throw new Error("requête refusée : messages WhatsApp privés"); const { results } = await env.DB!.prepare(readOnlySql(a.sql)).all(); return JSON.stringify(results.slice(0, DB_ROWS)) + (results.length > DB_ROWS ? `\n… ${results.length - DB_ROWS} lignes de plus : agrège ou filtre` : ""); } },
     ] as Tool[] : []),
     { name: "list_runs", description: "Derniers runs GitHub Actions (CI / déploiement).", parameters: obj({}),
       run: async () => (await gh(env, `/repos/${R}/actions/runs?per_page=6`)).workflow_runs.map((x: any) => `${x.name} · ${x.head_branch} · ${x.status}/${x.conclusion ?? "-"} · ${x.html_url}`).join("\n") || "aucun run" },

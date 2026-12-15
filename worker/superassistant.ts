@@ -4,11 +4,10 @@
 // Avec GitHub configuré (superassistant-tools.ts) c'est un agent : boucle « le modèle appelle des outils, on lui rend les résultats, il conclut ».
 import type { Env } from "./index";
 import { createWorkerContext } from "./context";
-import { githubReady, tools, type GhEnv, type Tool } from "./superassistant-tools";
+import { githubReady, tools, type GhEnv } from "./superassistant-tools";
+import { call, runAgent, type Provider } from "./agent-loop";
 
 type AiEnv = Env & GhEnv & { Sandbox?: unknown; OPENROUTER_API_KEY?: string; OPENCODE_API_KEY?: string; AI_OPENROUTER_MODELS?: string; AI_OPENCODE_MODELS?: string };
-type Provider = { name: string; url: string; key: string; extra: Record<string, string>; models: string[] };
-type Msg = Record<string, unknown>;
 
 const FREE = /(:free|-free|^big-pickle|^openrouter\/free)$/;
 const list = (s: string | undefined, d: string) => (s || d).split(",").map(x => x.trim()).filter(x => FREE.test(x));
@@ -19,49 +18,12 @@ Règles : lis avant de modifier ; travaille sur une branche (create_branch "ai/.
 const DATA = `\n\nDonnées : l'outil query_db (s'il existe) lit la base de production D1 en SQLite, lecture seule. Pour toute question de chiffres (ventes, dons, réservations, bénévoles) interroge-le au lieu de chercher dans le code ; ne réponds jamais "je n'ai pas accès aux données" sans l'avoir essayé. Ne ressors que des montants et des comptes agrégés, pas de noms/e-mails/téléphones sauf demande explicite.
 Tables (préfixe t_) : t_orders (goodies), t_terroir_orders, t_shop_orders, t_pastry_orders : total_amount, created_at, status (pâtisseries : order_status, payment_status) ; t_payments : amount, status, payment_method, created_at ; donations_v2 (sans préfixe) : amount (TEXT, utilise CAST(amount AS REAL)), status ('received' = encaissé), created_at ; t_restaurant_reservations : seats_total, date, status, payment_amount ; t_reservations : seats, date, status ; t_volunteers : day_id, status, created_at ; t_ramadan_days : id, day_number, date ; t_ramadan_config : hijri_year, gregorian_start_date. Dates en ISO texte (comparer avec >= et <).
 Une "édition" n'a pas de colonne : c'est une année de Ramadan. Lis d'abord t_ramadan_config (SELECT hijri_year, gregorian_start_date FROM t_ramadan_config ORDER BY gregorian_start_date) pour trouver sa date de début (l'édition N correspond à l'une de ces lignes, vérifie avec hijri_year ; si ce n'est pas évident, demande), puis filtre sur [début, début + 31 jours[. Vérifie aussi la plage réelle avec MIN/MAX(created_at) ou t_ramadan_days. Annonce la plage de dates utilisée avec le résultat.`;
-const LIMITS = { count: 40, chars: 12000, total: 40000 }, MAX_STEPS = 12;
-const clip = (s: string, n = 6000) => (s.length > n ? s.slice(0, n) + `\n… [tronqué : ${s.length - n} caractères]` : s);
+const LIMITS = { count: 40, chars: 12000, total: 40000 };
 
 const providers = (env: AiEnv): Provider[] => [
   env.OPENROUTER_API_KEY && { name: "openrouter", url: "https://openrouter.ai/api/v1/chat/completions", key: env.OPENROUTER_API_KEY, extra: { "HTTP-Referer": "https://admin.ftourbabrayan.ma", "X-Title": "Ftour Bab Rayan" }, models: list(env.AI_OPENROUTER_MODELS, "google/gemma-4-31b-it:free,nvidia/nemotron-3-super-120b-a12b:free,openrouter/free") },
   env.OPENCODE_API_KEY && { name: "opencode", url: "https://opencode.ai/zen/v1/chat/completions", key: env.OPENCODE_API_KEY, extra: {}, models: list(env.AI_OPENCODE_MODELS, "deepseek-v4-flash-free,nemotron-3-ultra-free,big-pickle") },
 ].filter(Boolean) as Provider[];
-
-/** Essaie chaque fournisseur/modèle gratuit jusqu'à une réponse ok. */
-async function call(ps: Provider[], body: object, timeout: number): Promise<{ r: Response; model: string } | { error: string }> {
-  let last = "aucun modèle gratuit n'a répondu";
-  for (const p of ps) {
-    for (const model of p.models.slice(0, 3)) {
-      let r: Response;
-      try { r = await fetch(p.url, { method: "POST", headers: { Authorization: "Bearer " + p.key, "Content-Type": "application/json", ...p.extra }, body: JSON.stringify({ model, ...body }), signal: AbortSignal.timeout(timeout) }); } catch { last = p.name + " injoignable"; continue; }
-      if (r.status === 401 || r.status === 403) { last = p.name + " a refusé la clé"; break; }
-      if (!r.ok || !r.body) { last = p.name + " " + r.status; continue; }
-      return { r, model };
-    }
-  }
-  return { error: last };
-}
-
-/** Boucle d'agent : étapes non streamées avec outils, la dernière sans outils. null si aucun modèle ne gère les outils dès la 1re étape. */
-async function runAgent(ps: Provider[], system: string, history: Msg[], toolset: Tool[]): Promise<string | null> {
-  const spec = toolset.map(t => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })), byName = Object.fromEntries(toolset.map(t => [t.name, t]));
-  const msgs: Msg[] = [{ role: "system", content: system }, ...history];
-  for (let i = 0; i <= MAX_STEPS; i++) {
-    const last = i === MAX_STEPS, res = await call(ps, { messages: msgs, max_tokens: 2500, ...(last ? {} : { tools: spec, tool_choice: "auto" }) }, 45000);
-    const m = "r" in res ? ((await res.r.json().catch(() => null)) as any)?.choices?.[0]?.message : null;
-    if (!m) return i === 0 ? null : "Je n'ai pas pu terminer : aucun modèle n'a répondu à temps.";
-    const calls = m.tool_calls ?? [];
-    if (!calls.length) return m.content || "";
-    msgs.push({ role: "assistant", content: m.content || "", tool_calls: calls });
-    for (const c of calls) {
-      const t = byName[c.function?.name]; let args: Record<string, any> = {}, out: string;
-      try { args = JSON.parse(c.function?.arguments || "{}"); } catch { /* l'outil signalera l'argument manquant */ }
-      try { if (!t) throw new Error("outil inconnu"); out = clip(String(await t.run(args))); } catch (e) { out = "erreur : " + String((e as Error)?.message ?? e).slice(0, 300); }
-      msgs.push({ role: "tool", tool_call_id: c.id, content: out });
-    }
-  }
-  return "";
-}
 
 export async function handleSuperAssistantRequest(request: Request, env: AiEnv, cors: Record<string, string>): Promise<Response | null> {
   if (new URL(request.url).pathname !== "/api/superassistant") return null;
