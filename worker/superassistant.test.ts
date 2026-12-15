@@ -89,3 +89,26 @@ describe("superassistant tools", () => {
     await expect(find("read_file", true)!.run({ path: ".env.production.local" })).rejects.toThrow(/illisible/);
   });
 });
+
+describe("superassistant multi-dépôts", () => {
+  const stub = () => { const urls: string[] = []; vi.stubGlobal("fetch", async (u: string) => (urls.push(u), new Response(JSON.stringify(u.endsWith("/other") ? { default_branch: "master" } : u.includes("/pulls") ? [] : { default_branch: "master" }), { status: 200 }))); return urls; };
+  const get = (e: object, n: string) => tools({ GITHUB_TOKEN: "tok", ...e }, false).find(x => x.name === n)!;
+
+  it("sans GITHUB_OWNERS : pas de paramètre repo, dépôt par défaut seulement", async () => {
+    expect((get({}, "list_prs").parameters as any).properties.repo).toBeUndefined();
+  });
+
+  it("avec GITHUB_OWNERS : dépôt d'un compte autorisé accepté, autre compte refusé", async () => {
+    const urls = stub(), t = get({ GITHUB_OWNERS: "MySpaceBoats, reda-sebbani" }, "list_prs");
+    expect((t.parameters as any).properties.repo).toBeDefined();
+    await t.run({ repo: "reda-sebbani/landing-casa" });
+    expect(urls.some(u => u.includes("/repos/reda-sebbani/landing-casa/pulls"))).toBe(true);
+    await expect(t.run({ repo: "inconnu/x" })).rejects.toThrow(/refusé/);
+    await expect(t.run({ repo: "reda-sebbani/../x" })).rejects.toThrow(/refusé/);
+  });
+
+  it("branche par défaut du dépôt visé protégée sans allow", async () => {
+    stub();
+    await expect(get({ GITHUB_OWNERS: "reda-sebbani" }, "write_file").run({ repo: "reda-sebbani/landing-casa", path: "a.txt", content: "x", message: "m", branch: "master" })).rejects.toThrow(/désactivé/);
+  });
+});

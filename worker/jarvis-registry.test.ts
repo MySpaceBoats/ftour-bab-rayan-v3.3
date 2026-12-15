@@ -16,7 +16,7 @@ const env = (db: any) => ({ GITHUB_TOKEN: "tok", GITHUB_REPO: "o/r", DB: db });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("registre", () => {
-    it("clés exactes", () => expect(Object.keys(ACTIONS)).toEqual(["day_set_open", "day_set_capacity", "site_pr", "wa_send"]));
+    it("clés exactes", () => expect(Object.keys(ACTIONS)).toEqual(["day_set_open", "day_set_capacity", "site_pr", "wa_send", "cf_purge_cache", "cf_rollback", "site_deploy", "email_send", "email_retry"]));
     it("kind inconnu refusé", async () => {
         expect((await validateAction("nope", {}, "admin", await setup())).ok).toBe(false);
     });

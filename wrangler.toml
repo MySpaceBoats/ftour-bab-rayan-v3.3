@@ -12,6 +12,8 @@ not_found_handling = "single-page-application"
 AI_MODELS = "openrouter/free"
 # Origine publique du Worker de production, appelée par l'agent WhatsApp (conteneur)
 WA_AGENT_API = "https://ftour-bab-rayan-v2.reda-sebbani-43b.workers.dev"
+# Comptes GitHub dont les dépôts sont accessibles aux outils (paramètre repo) : voir worker/superassistant-tools.ts. Le jeton GITHUB_TOKEN doit couvrir ces comptes.
+GITHUB_OWNERS = "MySpaceBoats,reda-sebbani"
 
 [observability]
 [observability.logs]

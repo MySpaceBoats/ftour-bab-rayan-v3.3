@@ -8,6 +8,7 @@ import { chatStatus, recentHistory, searchHistory } from "./wa-history";
 import { queryDb, dbSchema } from "./jarvis-db";
 import { searchContacts, listContacts } from "./wa-contacts";
 import { casablancaToMs, formatCasablanca } from "./pm-time";
+import { cfStatus, emailLog, type ExtEnv } from "./jarvis-ext";
 
 export type Actor = { phone: string; name: string; level: "member" | "admin"; self?: boolean };
 
@@ -70,9 +71,9 @@ async function chiffres(db: D1Like, domaine: unknown, edition: unknown): Promise
 export const READ_ONLY_TOOLS: readonly string[] = ["notes_list", "tasks_list", "events_list", "reminders_list", "chiffres", "history_recent", "history_search"];
 
 /** Outils de lecture réservés au propriétaire (hors READ_ONLY_TOOLS : invisibles aux membres) ; ils lisent du contenu tiers (taint). */
-export const OWNER_READ_TOOLS: readonly string[] = ["wa_contacts_search", "wa_chats"];
+export const OWNER_READ_TOOLS: readonly string[] = ["wa_contacts_search", "wa_chats", "cf_status", "email_log"];
 
-export function jarvisTools(db: D1Like, actor: Actor, now: number, chat?: string): Tool[] {
+export function jarvisTools(db: D1Like, actor: Actor, now: number, chat?: string, ext: ExtEnv = {}): Tool[] {
     const all = buildTools(db, actor, now, chat);
     return actor.level === "admin" ? all : all.filter(t => READ_ONLY_TOOLS.includes(t.name));
 }
@@ -125,7 +126,7 @@ function buildTools(db: D1Like, actor: Actor, now: number, chat?: string): Tool[
                 if (!Number.isInteger(id) || !(await cancelReminder(db, id, who))) throw new Error("Rappel introuvable ou déjà traité");
                 return { ok: true };
             } },
-        { name: "propose_action", description: "Propose une action (jamais exécutée ici) : elle ne s'exécute qu'après un « #mrjar oui » explicite de l'auteur ou d'un admin. Actions : day_set_open {day_number (jour N, entier ≥1), edition? (entier, défaut : édition courante), open (booléen)}, day_set_capacity {day_number, edition?, capacity (0-2000)}, site_pr {title, files:[{path, content}]} (admin), wa_send {to (jid connu, via wa_contacts_search), text (1-1000 car.)} (admin : un seul destinataire par action, envoi après confirmation).",
+        { name: "propose_action", description: "Propose une action (jamais exécutée ici) : elle ne s'exécute qu'après un « #mrjar oui » explicite de l'auteur ou d'un admin. Actions : day_set_open {day_number (jour N, entier ≥1), edition? (entier, défaut : édition courante), open (booléen)}, day_set_capacity {day_number, edition?, capacity (0-2000)}, site_pr {title, files:[{path, content}]} (admin), wa_send {to (jid connu, via wa_contacts_search), text (1-1000 car.)} (admin : un seul destinataire par action, envoi après confirmation). cf_purge_cache {} (vide le cache du site), cf_rollback {version_id (UUID pris dans cf_status)} (remet le Worker à une version précédente), site_deploy {} (déploie le site), email_send {to (une adresse), subject, text (1-5000 car.)}, email_retry {email_id (UUID pris dans email_log)} : toutes admin.",
             parameters: obj({ kind: { type: "string", enum: Object.keys(ACTIONS) }, payload: { type: "object", description: "paramètres de l'action" } }, ["kind", "payload"]),
             run: async a => {
                 const kind = String(a.kind);
@@ -174,6 +175,10 @@ function buildTools(db: D1Like, actor: Actor, now: number, chat?: string): Tool[
             run: async a => queryDb(db, a.sql) },
         { name: "db_schema", description: "Sans argument : liste les tables de la base. Avec table : liste ses colonnes. À appeler avant query_db.", parameters: obj({ table: str("nom de la table, optionnel") }),
             run: async a => dbSchema(db, a.table) },
+        { name: "cf_status", description: "État de production Cloudflare (propriétaire) : versions récentes du Worker (avec leur identifiant pour un retour arrière) et derniers déploiements du site. Lecture seule.", parameters: obj({}),
+            run: async () => cfStatus(ext) },
+        { name: "email_log", description: "Derniers e-mails envoyés par Resend (propriétaire) : destinataire, objet, statut de livraison (delivered, bounced, complained…), identifiant pour relancer. Lecture seule.", parameters: obj({ limit: num("max 50") }),
+            run: async a => emailLog(ext, Number(a.limit) || 20) },
         { name: "chiffres", description: "Chiffres agrégés (comptes et montants, jamais de données personnelles). Exclut les statuts cancelled, canceled, rejected, refused, declined, failed, expired, no_show, absent (réservations, bénévoles, commandes) ; dons : seulement received. Avec une édition, les réservations sans date sont exclues ; sans édition, elles sont comptées.", parameters: obj({ domaine: { type: "string", enum: [...DOMAINES] }, edition: num("numéro d'édition, optionnel") }, ["domaine"]),
             run: async a => chiffres(db, a.domaine, a.edition) },
     ];

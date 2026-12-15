@@ -5,7 +5,7 @@ import { getInstallationToken } from "./github-app";
 import type { D1Like } from "./gallery-d1";
 
 export type GhEnv = {
-  GITHUB_TOKEN?: string; GITHUB_REPO?: string; GITHUB_BRANCH?: string; GITHUB_DEPLOY_WORKFLOW?: string;
+  GITHUB_TOKEN?: string; GITHUB_REPO?: string; GITHUB_OWNERS?: string; GITHUB_BRANCH?: string; GITHUB_DEPLOY_WORKFLOW?: string;
   GITHUB_APP_ID?: string; GITHUB_APP_INSTALLATION_ID?: string; GITHUB_APP_PRIVATE_KEY?: string;
   CLOUDFLARE_API_TOKEN?: string; CLOUDFLARE_ACCOUNT_ID?: string;
   DB?: Pick<D1Like, "prepare">;
@@ -55,7 +55,7 @@ const DB_ROWS = 200;
 
 const DIR = "/workspace/repo", BRANCH = /^[\w./-]{1,100}$/;
 
-export function tools(env: GhEnv, allow: boolean, shell?: Shell): Tool[] {
+function repoTools(env: GhEnv, allow: boolean, shell?: Shell): Tool[] {
   const R = repo(env), M = main(env);
   // Le jeton n'existe que dans l'env d'une commande (jamais écrit dans le remote ni sur disque) ; le shell libre n'en reçoit pas sans allow.
   const gitEnv = async () => { const t = await ghToken(env); return { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `url.https://x-access-token:${t}@github.com/.insteadOf`, GIT_CONFIG_VALUE_0: "https://github.com/" }; };
@@ -123,4 +123,25 @@ export function tools(env: GhEnv, allow: boolean, shell?: Shell): Tool[] {
     { name: "list_runs", description: "Derniers runs GitHub Actions (CI / déploiement).", parameters: obj({}),
       run: async () => (await gh(env, `/repos/${R}/actions/runs?per_page=6`)).workflow_runs.map((x: any) => `${x.name} · ${x.head_branch} · ${x.status}/${x.conclusion ?? "-"} · ${x.html_url}`).join("\n") || "aucun run" },
   ];
+}
+
+// Périmètre multi-dépôts : avec GITHUB_OWNERS (ex. "MySpaceBoats,reda-sebbani"), les outils d'API acceptent un paramètre `repo` (propriétaire/dépôt) pour tout dépôt de ces comptes que le jeton peut atteindre.
+// Sans GITHUB_OWNERS : un seul dépôt (GITHUB_REPO), comme avant. Les garde-fous (branche par défaut du dépôt visé, allow, chemins interdits) s'appliquent à chaque dépôt.
+// ponytail: sh, sync_branch, push_branch et deploy restent sur le dépôt par défaut (un seul clone dans le conteneur) ; étendre si besoin.
+const PER_REPO = new Set(["list_files", "read_file", "search_code", "create_branch", "write_file", "delete_file", "open_pr", "list_prs", "merge_pr", "list_runs"]);
+export function tools(env: GhEnv, allow: boolean, shell?: Shell): Tool[] {
+  const base = repoTools(env, allow, shell), owners = (env.GITHUB_OWNERS ?? "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
+  if (!owners.length) return base;
+  return base.map(t => !PER_REPO.has(t.name) ? t : {
+    ...t,
+    description: `${t.description} Paramètre repo (propriétaire/dépôt) pour un autre dépôt, parmi les comptes : ${owners.join(", ")} ; sans repo : ${repo(env)}.`,
+    parameters: { ...t.parameters, properties: { ...(t.parameters as any).properties, repo: { type: "string", description: "propriétaire/dépôt, ex. " + repo(env) } } },
+    run: async a => {
+      const r = a.repo == null || a.repo === "" ? "" : String(a.repo).trim();
+      if (!r || r.toLowerCase() === repo(env).toLowerCase()) return t.run(a);
+      if (!/^[\w.-]+\/[\w.-]+$/.test(r) || !owners.includes(r.split("/")[0].toLowerCase())) throw new Error(`dépôt refusé : ${r} (comptes autorisés : ${owners.join(", ")})`);
+      const info = await gh(env, `/repos/${r}`); // branche par défaut de ce dépôt : c'est elle que allow protège
+      return repoTools({ ...env, GITHUB_REPO: r, GITHUB_BRANCH: info.default_branch }, allow).find(x => x.name === t.name)!.run(a);
+    },
+  });
 }

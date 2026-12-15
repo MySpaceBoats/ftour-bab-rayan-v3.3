@@ -4,12 +4,13 @@ import { activeEdition } from "./editions-d1";
 import { knownJid } from "./wa-contacts";
 import { enqueue } from "./wa-store";
 import { READ_DENY, WRITE_DENY, tools, type GhEnv } from "./superassistant-tools";
+import { cfPurge, cfRollback, emailRetry, emailSend, isResendId, isVersionId, EMAIL, WORKER, ZONE, type ExtEnv } from "./jarvis-ext";
 
 type Valid = { ok: true; payload: Record<string, unknown>; summary: string } | { ok: false; error: string };
 export type ActionDef = {
     minLevel: "member" | "admin";
     validate(payload: unknown, db: D1Like): Valid | Promise<Valid>;
-    run(env: GhEnv & { DB: D1Like }, payload: Record<string, unknown>): Promise<string>;
+    run(env: GhEnv & ExtEnv & { DB: D1Like }, payload: Record<string, unknown>): Promise<string>;
 };
 
 const bad = (error: string): { ok: false; error: string } => ({ ok: false, error });
@@ -143,6 +144,50 @@ ACTIONS.wa_send = {
         const k = await knownJid(env.DB, to);
         return `Message mis en file pour ${label(k?.name ?? "") || to}`;
     },
+};
+
+// Cloudflare et Resend (propriétaire seule, après « oui »).
+const noCtl = (v: string) => !/[\u0000-\u001f]/.test(v);
+ACTIONS.cf_purge_cache = {
+    minLevel: "admin",
+    validate: () => ({ ok: true, payload: {}, summary: `Vider tout le cache Cloudflare de ${ZONE} (le site se rechargera plus lentement un moment)` }),
+    run: env => cfPurge(env),
+};
+ACTIONS.cf_rollback = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || !isVersionId(o.version_id)) return bad("version_id : identifiant de version du Worker (voir cf_status)");
+        return { ok: true, payload: { version_id: o.version_id }, summary: `Remettre le Worker ${WORKER} (backoffice et API) à la version ${o.version_id}` };
+    },
+    run: (env, p) => cfRollback(env, String(p.version_id)),
+};
+ACTIONS.site_deploy = {
+    minLevel: "admin",
+    validate: () => ({ ok: true, payload: {}, summary: "Déployer le site en production (workflow GitHub de déploiement, branche principale)" }),
+    async run(env) { return String(await tools(env, true).find(x => x.name === "deploy")!.run({})); },
+};
+ACTIONS.email_send = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || typeof o.to !== "string" || !EMAIL.test(o.to.trim()) || o.to.length > 200) return bad("destinataire : une seule adresse e-mail valide");
+        if (typeof o.subject !== "string" || !o.subject.trim() || o.subject.length > 150 || !noCtl(o.subject)) return bad("objet : 1 à 150 caractères, sans retour à la ligne");
+        if (typeof o.text !== "string" || !o.text.trim() || o.text.length > 5000) return bad("texte : 1 à 5000 caractères");
+        if (TRIGGER.test(o.text) || TRIGGER.test(o.subject)) return bad("le tag #mrjar / « hey jarvis » est interdit");
+        const to = o.to.trim().toLowerCase();
+        return { ok: true, payload: { to, subject: o.subject.trim(), text: o.text }, summary: `Envoyer un e-mail à ${to}, objet « ${o.subject.trim()} » : « ${o.text} »` };
+    },
+    run(env, p) { return emailSend(env, p as { to: string; subject: string; text: string }); },
+};
+ACTIONS.email_retry = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || !isResendId(o.email_id)) return bad("email_id : identifiant Resend (voir email_log)");
+        return { ok: true, payload: { email_id: o.email_id }, summary: `Renvoyer l'e-mail Resend ${o.email_id} (même destinataire, même contenu)` };
+    },
+    run: (env, p) => emailRetry(env, String(p.email_id)),
 };
 
 export async function validateAction(kind: string, payload: unknown, level: "member" | "admin", db: D1Like): Promise<Valid> {

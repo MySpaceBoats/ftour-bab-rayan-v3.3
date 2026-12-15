@@ -20,6 +20,9 @@ export interface Env {
   SUPABASE_ANON_KEY: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
   RESEND_API_KEY?: string;
+  /** Jarvis (jarvis-ext.ts) : état, cache et retour arrière du Worker, secrets Cloudflare (jeton limité au compte). */
+  CLOUDFLARE_API_TOKEN?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
   EMAIL_PROVIDER_KEY?: string;
   JWT_SECRET: string;
   VITE_APP_ID: string;

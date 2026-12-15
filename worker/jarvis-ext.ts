@@ -1,0 +1,76 @@
+// Jarvis : connexions Cloudflare (état, cache, retour arrière) et Resend (journal, envoi, relance). Propriétaire seule ; toute écriture passe par propose_action + « oui ».
+export type ExtEnv = { CLOUDFLARE_API_TOKEN?: string; CLOUDFLARE_ACCOUNT_ID?: string; RESEND_API_KEY?: string; EMAIL_PROVIDER_KEY?: string };
+
+export const WORKER = "ftour-bab-rayan-v2", PAGES = "ftour-bab-rayan-v3-3", ZONE = "ftourbabrayan.ma";
+const FROM = "Ftour Bab Rayan <noreply@ftourbabrayan.ma>", REPLY = "contact@ftourbabrayan.ma", SIGN = "\n\n— envoyé par Jarvis, assistant de Reda";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
+export const isVersionId = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
+export const isResendId = (v: unknown): v is string => typeof v === "string" && UUID.test(v);
+
+async function cf(env: ExtEnv, path: string, init: RequestInit = {}): Promise<any> {
+    if (!env.CLOUDFLARE_API_TOKEN || !env.CLOUDFLARE_ACCOUNT_ID) throw new Error("Cloudflare non configuré (secrets CLOUDFLARE_API_TOKEN et CLOUDFLARE_ACCOUNT_ID)");
+    const r = await fetch("https://api.cloudflare.com/client/v4" + path, { ...init, headers: { Authorization: "Bearer " + env.CLOUDFLARE_API_TOKEN, "Content-Type": "application/json" } });
+    const j: any = await r.json().catch(() => null);
+    if (!r.ok || !j?.success) throw new Error(`Cloudflare ${r.status} : ${j?.errors?.[0]?.message ?? "erreur"}`);
+    return j.result;
+}
+const acc = (env: ExtEnv) => `/accounts/${env.CLOUDFLARE_ACCOUNT_ID}`;
+
+/** Versions du Worker en production + derniers déploiements du site (Pages). Lecture seule. */
+export async function cfStatus(env: ExtEnv): Promise<string> {
+    const [w, p] = await Promise.all([
+        cf(env, `${acc(env)}/workers/scripts/${WORKER}/deployments`),
+        cf(env, `${acc(env)}/pages/projects/${PAGES}/deployments?per_page=5`),
+    ]);
+    const ws = (w.deployments ?? []).slice(0, 5).map((d: any) => `- ${d.created_on} · version ${(d.versions ?? []).map((v: any) => `${v.version_id} (${v.percentage}%)`).join(", ")}`);
+    const ps = (p ?? []).slice(0, 5).map((d: any) => `- ${d.created_on} · ${d.environment} · ${d.latest_stage?.name}/${d.latest_stage?.status} · ${d.url}`);
+    return `Worker ${WORKER} (du plus récent) :\n${ws.join("\n") || "aucun"}\nSite Pages ${PAGES} :\n${ps.join("\n") || "aucun"}`;
+}
+
+export async function cfPurge(env: ExtEnv): Promise<string> {
+    const z = (await cf(env, `/zones?name=${ZONE}`))?.[0];
+    if (!z?.id) throw new Error("zone introuvable : " + ZONE);
+    await cf(env, `/zones/${z.id}/purge_cache`, { method: "POST", body: JSON.stringify({ purge_everything: true }) });
+    return `Cache de ${ZONE} vidé`;
+}
+
+/** Rétablit une version déjà déployée du Worker (doit figurer parmi ses déploiements récents). */
+export async function cfRollback(env: ExtEnv, versionId: string): Promise<string> {
+    if (!isVersionId(versionId)) throw new Error("identifiant de version invalide");
+    const known = ((await cf(env, `${acc(env)}/workers/scripts/${WORKER}/deployments`)).deployments ?? []).flatMap((d: any) => (d.versions ?? []).map((v: any) => v.version_id));
+    if (!known.includes(versionId)) throw new Error("version absente des déploiements récents du Worker : utilise cf_status");
+    await cf(env, `${acc(env)}/workers/scripts/${WORKER}/deployments`, { method: "POST", body: JSON.stringify({ strategy: "percentage", versions: [{ percentage: 100, version_id: versionId }] }) });
+    return `Worker ${WORKER} revenu à la version ${versionId}`;
+}
+
+const rkey = (env: ExtEnv) => { const k = env.RESEND_API_KEY || env.EMAIL_PROVIDER_KEY; if (!k) throw new Error("Resend non configuré (secret RESEND_API_KEY)"); return k; };
+async function rs(env: ExtEnv, path: string, init: RequestInit = {}): Promise<any> {
+    const r = await fetch("https://api.resend.com" + path, { ...init, headers: { Authorization: "Bearer " + rkey(env), "Content-Type": "application/json" } });
+    const j: any = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(`Resend ${r.status} : ${j?.message ?? "erreur"}`);
+    return j;
+}
+
+/** Derniers envois (statut de livraison, rebonds, plaintes). Lecture seule. */
+export async function emailLog(env: ExtEnv, limit = 20): Promise<string> {
+    const n = Math.max(1, Math.min(Math.trunc(limit) || 20, 50));
+    const rows: any[] = (await rs(env, `/emails?limit=${n}`)).data ?? [];
+    return rows.slice(0, n).map(e => `${e.created_at} · ${e.id} · à ${[].concat(e.to ?? []).join(", ")} · « ${String(e.subject ?? "").slice(0, 80)} » · ${e.last_event ?? "?"}`).join("\n") || "aucun envoi";
+}
+
+export async function emailSend(env: ExtEnv, o: { to: string; subject: string; text: string }): Promise<string> {
+    const j = await rs(env, "/emails", { method: "POST", body: JSON.stringify({ from: FROM, reply_to: REPLY, to: [o.to], subject: o.subject, text: o.text + SIGN }) });
+    return `E-mail envoyé à ${o.to} (${j.id})`;
+}
+
+/** Renvoie le même e-mail (même destinataire, objet et contenu) à partir de son id Resend. */
+export async function emailRetry(env: ExtEnv, id: string): Promise<string> {
+    if (!isResendId(id)) throw new Error("identifiant d'e-mail invalide");
+    const e = await rs(env, `/emails/${id}`), to = [].concat(e.to ?? []);
+    if (to.length !== 1 || !EMAIL.test(String(to[0]))) throw new Error("relance limitée aux e-mails à un seul destinataire");
+    const body: Record<string, unknown> = { from: FROM, reply_to: REPLY, to, subject: e.subject };
+    if (e.html) body.html = e.html; else body.text = e.text ?? "";
+    const j = await rs(env, "/emails", { method: "POST", body: JSON.stringify(body) });
+    return `E-mail « ${String(e.subject).slice(0, 60)} » renvoyé à ${to[0]} (${j.id})`;
+}
