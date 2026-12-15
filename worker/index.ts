@@ -81,7 +81,7 @@ import { handlePmAdminRequest } from './pm-admin';
 import { purgeInbox } from './wa-store';
 import { sendDueReminders } from './pm-reminders';
 import { expireOld } from './jarvis-actions';
-import { resumeJob } from './jarvis';
+import { resumeJob, runScheduled } from './jarvis';
 import { keepWaAgentAlive } from './wa-container';
 export { HubChat } from './hub-chat';
 export { Sandbox } from '@cloudflare/sandbox';
@@ -211,6 +211,11 @@ export default {
       }
     } catch (e) {
       console.error('[cron] jarvis expire failed', e);
+    }
+    try {
+      if (env.DB) await runScheduled(env, env.DB, Date.now());
+    } catch (e) {
+      console.error('[cron] jarvis scheduled failed', e);
     }
     try {
       if (env.DB) await resumeJob(env, env.DB, Date.now());

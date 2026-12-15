@@ -6,6 +6,7 @@ import { addMember, enqueue, memberByPhone } from "./wa-store";
 import { normalizePhone } from "./wa-core";
 import { READ_DENY, WRITE_DENY, dispatchWorkflow, tools, type GhEnv } from "./superassistant-tools";
 import { GUARD, PROTECTED_TABLES } from "./jarvis-db";
+import { addSched, cancelSched, describeSched, parseSched } from "./jarvis-sched";
 import { exportVault } from "./vault-export";
 import { deleteFile, fileName } from "./jarvis-files";
 import { MAIL_ADDR, MAIL_EXCLUDED, mailCall } from "./jarvis-mail";
@@ -303,6 +304,27 @@ ACTIONS.cf_email_routing = {
         return { ok: true, payload: { zone: o.zone.toLowerCase(), enabled: o.enabled }, summary: `${o.enabled ? "Activer" : "Désactiver"} Cloudflare Email Routing sur ${o.zone.toLowerCase()} (${o.enabled ? "ses MX remplacent les MX existants" : "ses MX sont retirés"})` };
     },
     run: (env, p) => cfEmailRoutingSet(env, String(p.zone), p.enabled === true),
+};
+// Tâches planifiées / veille : « chat » et l'auteur sont posés par le serveur (propose_action), jamais par le modèle.
+ACTIONS.sched_add = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        const p = parseSched(o);
+        if (typeof p === "string") return bad(p);
+        if (typeof o!.chat !== "string" || typeof o!.phone !== "string") return bad("conversation inconnue");
+        return { ok: true, payload: { ...p, chat: o!.chat, phone: o!.phone, name: String(o!.name ?? "").slice(0, 80) }, summary: `Planifier ${describeSched(p)} (${p.watch ? "veille : message seulement s'il y a quelque chose à signaler" : "tâche : réponse à chaque fois"}) : « ${p.prompt.replace(/\s+/g, " ").slice(0, 300)} »` };
+    },
+    async run(env, p) { return `Tâche planifiée #${await addSched(env.DB, p as any, Date.now())}`; },
+};
+ACTIONS.sched_cancel = {
+    minLevel: "admin",
+    validate(payload) {
+        const o = obj(payload);
+        if (!o || !Number.isInteger(o.id) || (o.id as number) < 1) return bad("id : numéro de la tâche (voir schedule_list)");
+        return { ok: true, payload: { id: o.id }, summary: `Annuler la tâche planifiée #${o.id}` };
+    },
+    async run(env, p) { return (await cancelSched(env.DB, Number(p.id))) ? `Tâche #${p.id} annulée` : `Tâche #${p.id} introuvable`; },
 };
 // Écriture ciblée en base de production : UN UPDATE ou DELETE avec WHERE, 50 lignes max, nombre de lignes annoncé puis revérifié avant d'exécuter.
 const DB_EXEC_MAX = 50;

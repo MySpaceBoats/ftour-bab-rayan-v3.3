@@ -8,6 +8,8 @@ import { neutralizeTag, stripTag } from "./wa-core";
 import { formatCasablanca } from "./pm-time";
 import type { ExtEnv } from "./jarvis-ext";
 import { loadContext } from "./jarvis-files";
+import { claimDue } from "./jarvis-sched";
+import { memberByPhone } from "./wa-store";
 
 export type JarvisEnv = { OPENROUTER_API_KEY?: string; JARVIS_MODEL?: string } & ExtEnv;
 
@@ -67,7 +69,8 @@ const providerOf = (env: JarvisEnv): Provider => ({
 });
 
 // Travail en plusieurs messages : une commande longue est mise en pause (état du modèle en D1) et reprise par le cron, une tranche à la fois.
-type Job = { actor: Actor; chat: string; msgs: Msg[]; step: number; tainted: boolean; slices: number };
+type Job = { actor: Actor; chat: string; msgs: Msg[]; step: number; tainted: boolean; slices: number; prefix?: string; watch?: boolean };
+const RAS = /^\s*RAS\b/i;
 const ensureJobs = (db: D1Like) => db.prepare("CREATE TABLE IF NOT EXISTS jv_job (id INTEGER PRIMARY KEY AUTOINCREMENT, state TEXT NOT NULL, created_at INTEGER NOT NULL)").run();
 async function park(db: D1Like, j: Job, now: number): Promise<boolean> {
     const state = JSON.stringify(j);
@@ -84,14 +87,14 @@ export async function resumeJob(env: JarvisEnv, db: D1Like, now: number): Promis
     const row = await db.prepare("DELETE FROM jv_job WHERE id = (SELECT MIN(id) FROM jv_job) RETURNING state").first<{ state: string }>();
     if (!row) return 0;
     const j: Job = JSON.parse(row.state);
-    const say = (t: string) => enqueue(db, j.chat, neutralizeTag(t).slice(0, LIMIT.out), now);
+    const say = (t: string) => enqueue(db, j.chat, (j.prefix ?? "") + neutralizeTag(t).slice(0, LIMIT.out), now);
     try {
         const st: AgentState = { deadline: Date.now() + CRON_SLICE_MS, msgs: j.msgs, step: j.step }, flags = { tainted: j.tainted };
         const out = await runAgent([providerOf(env)], "", [], limited(jarvisTools(db, j.actor, now, j.chat, env), flags), MAX_STEPS, st);
         if (st.pending) {
             if (j.slices < MAX_SLICES && await park(db, { ...j, msgs: st.msgs!, step: st.step!, tainted: flags.tainted, slices: j.slices + 1 }, now)) return 1;
             await say(GIVE_UP);
-        } else await say(out || FALLBACK);
+        } else if (!(j.watch && RAS.test(out ?? ""))) await say(out || FALLBACK);
     } catch (e) {
         console.error("jarvis: reprise échouée", e);
         await say("Je n'ai pas pu terminer cette demande.");
@@ -99,7 +102,9 @@ export async function resumeJob(env: JarvisEnv, db: D1Like, now: number): Promis
     return 1;
 }
 
-export async function answerCommand(env: JarvisEnv, db: D1Like, a: { actor: Actor; text: string; context: string[]; chat?: string }, now: number): Promise<string> {
+/** quiet : tâche planifiée (pas de message d'attente) ; watch : veille (« RAS » = rien à envoyer) ; prefix : en-tête du message envoyé. */
+export type Scheduled = { quiet?: boolean; watch?: boolean; prefix?: string };
+export async function answerCommand(env: JarvisEnv, db: D1Like, a: { actor: Actor; text: string; context: string[]; chat?: string } & Scheduled, now: number): Promise<string> {
     const lim = await rateLimitReply(db, a.actor.phone, now);
     if (lim !== null) return lim;
     if (!env.OPENROUTER_API_KEY) return "Présent.";
@@ -112,6 +117,25 @@ export async function answerCommand(env: JarvisEnv, db: D1Like, a: { actor: Acto
     ];
     const st: AgentState = { deadline: Date.now() + SLICE_MS }, flags = { tainted: false };
     const out = await runAgent([provider], system(a.actor, now, a.chat, a.actor.level === "admin" ? await loadContext(env as any, db) : ""), history, limited(jarvisTools(db, a.actor, now, a.chat, env), flags), MAX_STEPS, st);
-    if (st.pending) return (await park(db, { actor: a.actor, chat: a.chat ?? "", msgs: st.msgs!, step: st.step!, tainted: flags.tainted, slices: 1 }, now)) ? WAIT : GIVE_UP;
+    if (st.pending) return (await park(db, { actor: a.actor, chat: a.chat ?? "", msgs: st.msgs!, step: st.step!, tainted: flags.tainted, slices: 1, prefix: a.prefix, watch: a.watch }, now)) ? (a.quiet ? "" : WAIT) : GIVE_UP;
     return out ? out.slice(0, LIMIT.out) : FALLBACK;
+}
+
+/** Cron (chaque minute) : lance les tâches planifiées échues (2 au plus par passage) ; en veille, « RAS » n'envoie rien. */
+export async function runScheduled(env: JarvisEnv, db: D1Like, now: number): Promise<number> {
+    if (!env.OPENROUTER_API_KEY) return 0;
+    const due = await claimDue(db, now, 2);
+    for (const t of due) {
+        try {
+            const m = await memberByPhone(db, t.phone);
+            if (!m || m.level !== "admin") continue; // auteur rétrogradé ou retiré : la tâche ne tourne plus avec ses droits
+            const prefix = `🕒 #${t.id} · `, actor: Actor = { phone: t.phone, name: t.name, level: "admin" };
+            const text = t.watch
+                ? `[Veille automatique, personne ne t'écrit] ${t.prompt}\nSi rien n'est à signaler, réponds exactement « RAS » (rien ne sera envoyé). Sinon, écris uniquement l'alerte.`
+                : `[Tâche planifiée, personne ne t'écrit] ${t.prompt}`;
+            const out = await answerCommand(env, db, { actor, text, context: [], chat: t.chat, quiet: true, watch: !!t.watch, prefix }, now);
+            if (out && !(t.watch && RAS.test(out))) await enqueue(db, t.chat, prefix + neutralizeTag(out), now);
+        } catch (e) { console.error("jarvis: tâche planifiée", t.id, e); }
+    }
+    return due.length;
 }
