@@ -20,7 +20,8 @@ const ready = new WeakSet<object>();
 async function ensure(db: D1Like): Promise<void> {
     if (ready.has(db)) return;
     await db.prepare("CREATE TABLE IF NOT EXISTS jv_spend (day TEXT PRIMARY KEY, usd REAL NOT NULL DEFAULT 0)").run();
-    await db.prepare("CREATE TABLE IF NOT EXISTS jv_cost (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT NOT NULL, model TEXT NOT NULL, phone TEXT NOT NULL, chat TEXT NOT NULL, usd REAL NOT NULL, estimated INTEGER NOT NULL DEFAULT 0)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS jv_cost (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, day TEXT NOT NULL, model TEXT NOT NULL, phone TEXT NOT NULL, chat TEXT NOT NULL, usd REAL NOT NULL, estimated INTEGER NOT NULL DEFAULT 0, project TEXT NOT NULL DEFAULT '')").run();
+    try { await db.prepare("ALTER TABLE jv_cost ADD COLUMN project TEXT NOT NULL DEFAULT ''").run(); } catch { /* colonne déjà là */ }
     await db.prepare("CREATE TABLE IF NOT EXISTS jv_alert (key TEXT NOT NULL, pct INTEGER NOT NULL, PRIMARY KEY (key, pct))").run();
     ready.add(db);
 }
@@ -57,12 +58,12 @@ export async function reserve(env: BudgetEnv, db: D1Like, already: number, now: 
 }
 
 /** Régularise la réservation sur le coût réel, journalise, et renvoie les alertes de seuil franchies (texte à envoyer au propriétaire). */
-export async function settle(env: BudgetEnv, db: D1Like, p: { plan: Plan; actual: number; model: string; phone: string; chat: string; estimated: boolean }, now: number): Promise<string[]> {
+export async function settle(env: BudgetEnv, db: D1Like, p: { plan: Plan; actual: number; model: string; phone: string; chat: string; estimated: boolean; project?: string }, now: number): Promise<string[]> {
     await ensure(db);
     const delta = p.actual - p.plan.reserved;
     if (p.plan.reserved > 0 && delta !== 0) await db.prepare("UPDATE jv_spend SET usd = MAX(0, usd + ?) WHERE day = ?").bind(delta, dayOf(now)).run();
     else if (p.plan.reserved === 0 && p.actual > 0) await db.prepare("INSERT INTO jv_spend(day, usd) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET usd = usd + excluded.usd").bind(dayOf(now), p.actual).run();
-    if (p.actual > 0) await db.prepare("INSERT INTO jv_cost(ts, day, model, phone, chat, usd, estimated) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(now, dayOf(now), p.model || "?", p.phone, p.chat, p.actual, p.estimated ? 1 : 0).run();
+    if (p.actual > 0) await db.prepare("INSERT INTO jv_cost(ts, day, model, phone, chat, usd, estimated, project) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(now, dayOf(now), p.model || "?", p.phone, p.chat, p.actual, p.estimated ? 1 : 0, p.project ?? "").run();
     return alerts(env, db, now);
 }
 
@@ -95,5 +96,5 @@ export async function budgetStatus(env: BudgetEnv, db: D1Like, now: number): Pro
     const grp = async (col: string) => (await db.prepare(`SELECT ${col} AS k, ROUND(SUM(usd), 4) AS usd, COUNT(*) AS n, SUM(estimated) AS est FROM jv_cost WHERE day >= ? GROUP BY ${col} ORDER BY usd DESC LIMIT 10`).bind(from).all<any>()).results;
     const line = (p: Period) => `${LABEL[p]} : ${u[p].toFixed(2)} $ / ${c[p] ?? "illimité"}${c[p] ? ` (${Math.round((u[p] / c[p]!) * 100)} %)` : ""}`;
     return [`Par commande : ${c.command ?? "illimité"} $`, ...PERIODS.map(line), `Modèle économique (≥ 90 %) : ${ecoModel(env)}`,
-        "30 jours par modèle : " + (JSON.stringify(await grp("model"))), "30 jours par personne : " + JSON.stringify(await grp("phone"))].join("\n");
+        "30 jours par modèle : " + (JSON.stringify(await grp("model"))), "30 jours par projet : " + JSON.stringify(await grp("project")), "30 jours par personne : " + JSON.stringify(await grp("phone"))].join("\n");
 }

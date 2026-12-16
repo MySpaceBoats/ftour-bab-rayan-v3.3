@@ -17,7 +17,7 @@ import { kbRepos, kbSearch } from "./repo-kb";
 import { mailBoxes, mailFolders, mailList, mailRead } from "./jarvis-mail";
 import { tools as ghTools, type GhEnv } from "./superassistant-tools";
 
-export type Actor = { phone: string; name: string; level: "member" | "admin"; self?: boolean };
+export type Actor = { phone: string; name: string; level: "member" | "admin"; self?: boolean; project?: string };
 
 const str = (d: string) => ({ type: "string", description: d });
 const num = (d: string) => ({ type: "number", description: d });
@@ -225,7 +225,7 @@ function buildTools(db: D1Like, actor: Actor, now: number, chat?: string, ext: E
             run: async a => { const q = String(a.query ?? ""); const facts = (await searchMem(db, q, { kind: a.kind, project: a.project, obsolete: a.obsolete === true })).map(fmtMem), ops = await recentOps(db, q, now); return [...facts, ...(ops.length ? ["Historique des actions :", ...ops] : [])].join("\n") || "Rien en mémoire sur ce sujet."; } },
         ...(isAdmin ? [
             { name: "memory_add", description: "Retient un fait durable : identity (personnes, rôles), project (objectif, statut), knowledge (information), decision (ce qui a été décidé et pourquoi), operational (ce qui a été fait). status « confirmed » seulement si l'utilisateur l'a dit explicitement ; sinon « hypothesis ».", parameters: obj({ kind: { type: "string", enum: [...KINDS] }, project: str("nom du projet, optionnel"), title: str("titre court"), body: str("le fait, 2000 caractères max"), status: { type: "string", enum: ["confirmed", "hypothesis"] } }, ["kind", "title", "body"]),
-                run: async (a: Record<string, any>) => ({ id: await addMem(db, { kind: a.kind, project: a.project, title: a.title, body: a.body, status: a.status, source: `${who} ${new Date(now).toISOString().slice(0, 10)}` }, now) }) } as Tool,
+                run: async (a: Record<string, any>) => ({ id: await addMem(db, { kind: a.kind, project: a.project ?? actor.project, title: a.title, body: a.body, status: a.status, source: `${who} ${new Date(now).toISOString().slice(0, 10)}` }, now) }) } as Tool,
             { name: "memory_update", description: "Corrige le texte d'un fait ou change son statut (confirmed, hypothesis, obsolete). Un fait périmé se marque « obsolete » : il n'est jamais supprimé.", parameters: obj({ id: num("numéro du fait"), body: str("nouveau texte, optionnel"), status: { type: "string", enum: [...STATUSES] } }, ["id"]),
                 run: async (a: Record<string, any>) => updateMem(db, a.id, { body: a.body, status: a.status }, now) } as Tool,
         ] : []),

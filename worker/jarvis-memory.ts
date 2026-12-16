@@ -47,11 +47,12 @@ const words = (q: string) => [...new Set(q.toLowerCase().normalize("NFD").replac
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
 
 /** Faits pertinents : confirmés d'abord, puis récents ; obsolètes exclus sauf demande. */
-export async function searchMem(db: D1Like, query: string, o: { kind?: string; project?: string; obsolete?: boolean; limit?: number } = {}): Promise<Mem[]> {
+export async function searchMem(db: D1Like, query: string, o: { kind?: string; project?: string; scope?: string; obsolete?: boolean; limit?: number } = {}): Promise<Mem[]> {
     await ensure(db);
     const where: string[] = [], args: unknown[] = [];
     if (!o.obsolete) where.push("status != 'obsolete'");
     if (o.kind && KINDS.includes(o.kind as Kind)) { where.push("kind = ?"); args.push(o.kind); }
+    if (o.scope) { where.push("(project = ? OR project = '')"); args.push(o.scope); } // un projet voit ses faits et les faits communs
     if (o.project) { where.push("project LIKE ?"); args.push(`%${o.project}%`); }
     const rows = (await db.prepare(`SELECT id, kind, project, title, body, status, source, updated_at FROM jv_mem ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY updated_at DESC LIMIT 500`).bind(...args).all<Mem>()).results;
     const ws = words(query);
@@ -74,11 +75,11 @@ export async function recentOps(db: D1Like, query: string, now: number, limit = 
 }
 
 /** Bloc de mémoire pertinente pour le prompt d'une commande (8 faits au plus, ~2000 caractères). */
-export async function memoryContext(db: D1Like, text: string): Promise<string> {
+export async function memoryContext(db: D1Like, text: string, scope?: string): Promise<string> {
     try {
         const out: string[] = [];
         let n = 0;
-        for (const m of await searchMem(db, text, { limit: 8 })) { const l = fmtMem(m); if ((n += l.length) > 2500) break; out.push(l); }
+        for (const m of await searchMem(db, text, { limit: 8, scope })) { const l = fmtMem(m); if ((n += l.length) > 2500) break; out.push(l); }
         return out.join("\n");
     } catch { return ""; }
 }

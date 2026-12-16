@@ -484,3 +484,23 @@ describe("P2 : mémoire structurée", () => {
         expect(names("member")).not.toContain("memory_search");
     });
 });
+
+describe("un Jarvis, plusieurs projets (option B)", () => {
+    const PROJ = JSON.stringify({ ftour: { name: "Ftour Bab Rayan", default: true }, hc: { name: "Heartfulness Coach", repos: ["MySpaceBoats/heartfulness-coach"] } });
+    it("préfixe @alias : projet actif dans le prompt, mémoire cloisonnée, coût rattaché au projet", async () => {
+        const { addMem } = await import("./jarvis-memory");
+        const db = fakeWaDb(), env = { ...ENV, JARVIS_PROJECTS: PROJ };
+        await addMem(db, { kind: "decision", project: "Heartfulness Coach", title: "Ouverture coach", body: "ouverture lundi", status: "confirmed", source: "t" }, NOW);
+        await addMem(db, { kind: "decision", project: "Ftour Bab Rayan", title: "Ouverture ftour", body: "ouverture mars", status: "confirmed", source: "t" }, NOW);
+        fetchMock.mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }], usage: { cost: 0.02 } }), { status: 200 }));
+        await answerCommand(env, db, { actor, text: "#mrjar @hc quelle ouverture ?", context: [] }, NOW);
+        const b = bodies(fetchMock)[0], sys = b.messages[0].content as string, user = b.messages.at(-1).content as string;
+        expect(sys).toContain("Projet actif : « Heartfulness Coach »");
+        expect(sys).toContain("Ouverture coach"); expect(sys).not.toContain("Ouverture ftour");
+        expect(user).toBe("quelle ouverture ?");
+        expect(((await db.prepare("SELECT project FROM jv_cost").first()) as any).project).toBe("Heartfulness Coach");
+        await answerCommand(env, db, { actor, text: "#mrjar quelle ouverture ?", context: [] }, NOW + 1);
+        const sys2 = bodies(fetchMock)[1].messages[0].content as string;
+        expect(sys2).toContain("Projet actif : « Ftour Bab Rayan »"); expect(sys2).toContain("Ouverture ftour"); expect(sys2).not.toContain("Ouverture coach");
+    });
+});
