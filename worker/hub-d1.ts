@@ -33,9 +33,16 @@ export function memberView(m: MemberRow): MemberView {
   return { id: m.id, display_name: m.display_name, avatar_key: m.avatar_key, bio: m.bio, role: m.role };
 }
 
+/**
+ * Accès à l'espace : bénévole confirmé ou présent, inscrit PENDANT un mois de Ramadan (created_at entre le premier et le dernier jour d'une édition
+ * dans t_ramadan_days). `emailExpr` = l'expression SQL de l'email à tester (ex. "m.email" ou "?"). Source unique : session, login, notifications.
+ */
+export const eligibleVolunteerSql = (emailExpr: string) =>
+  `EXISTS (SELECT 1 FROM t_volunteers v WHERE lower(v.email) = ${emailExpr} AND v.status IN ('confirmed','present') AND EXISTS (SELECT 1 FROM (SELECT MIN(substr(date,1,10)) AS s, MAX(substr(date,1,10)) AS e FROM t_ramadan_days GROUP BY edition) r WHERE substr(v.created_at,1,10) BETWEEN r.s AND r.e))`;
+
 export async function isEligible(d: D1Like, email: string): Promise<boolean> {
-  const r = await d.prepare("SELECT 1 AS ok FROM t_volunteers WHERE lower(email) = ? AND status IN ('confirmed','present') LIMIT 1").bind(normEmail(email)).first();
-  return r != null;
+  const r = await d.prepare(`SELECT ${eligibleVolunteerSql("?")} AS ok`).bind(normEmail(email)).first<{ ok: number }>();
+  return !!r?.ok;
 }
 
 export async function canRequestLogin(d: D1Like, email: string, nowMs: number): Promise<boolean> {
@@ -83,7 +90,7 @@ export async function createSession(d: D1Like, member: MemberRow, nowMs: number)
 export async function getSession(d: D1Like, sessionToken: string, nowMs: number): Promise<MemberRow | null> {
   if (!sessionToken) return null;
   return d.prepare(
-    "SELECT m.* FROM hub_sessions s JOIN hub_members m ON m.id = s.member_id WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND m.status = 'active' AND EXISTS (SELECT 1 FROM t_volunteers v WHERE lower(v.email) = m.email AND v.status IN ('confirmed','present'))",
+    "SELECT m.* FROM hub_sessions s JOIN hub_members m ON m.id = s.member_id WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ? AND m.status = 'active' AND " + eligibleVolunteerSql("m.email"),
   ).bind(await sha256Hex(sessionToken), iso(nowMs)).first<MemberRow>();
 }
 

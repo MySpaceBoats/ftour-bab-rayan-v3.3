@@ -151,11 +151,8 @@ export async function handleHubRequest(request: Request, env: HubEnv, cors: Reco
       return json({ ok: true });
     }
     if (match("POST", /^login\/password$/)) {
-      const b = await readJson(request);
-      const email = emailField(b.email);
-      const password = str(b.password);
-      if (!password || password.length > A.PASSWORD_MAX) throw new H.HubError("unauthorized", "Email ou mot de passe incorrect");
-      return json(await A.loginWithPassword(d, email, password, now(), request.headers.get("cf-connecting-ip")));
+      // La connexion se fait uniquement par email (lien à usage unique) : le mot de passe n'ouvre plus l'espace.
+      throw new H.HubError("forbidden", "Connexion par lien envoyé par email uniquement");
     }
     if (match("GET", /^me\/security$/)) {
       const me = await member();
