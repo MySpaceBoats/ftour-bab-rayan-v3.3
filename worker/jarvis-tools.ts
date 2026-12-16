@@ -9,7 +9,7 @@ import { queryDb, dbSchema } from "./jarvis-db";
 import { searchContacts, listContacts } from "./wa-contacts";
 import { casablancaToMs, formatCasablanca } from "./pm-time";
 import { cfDnsList, cfEmailRouting, cfStatus, cfZones, emailLog, type ExtEnv } from "./jarvis-ext";
-import { cleanName, listFiles, readFile, saveFile } from "./jarvis-files";
+import { cleanName, listFiles, readFile, saveFile, appendFile } from "./jarvis-files";
 import { listSched } from "./jarvis-sched";
 import { KINDS, STATUSES, addMem, fmtMem, recentOps, searchMem, updateMem } from "./jarvis-memory";
 import { budgetStatus, type BudgetEnv } from "./jarvis-budget";
@@ -210,6 +210,12 @@ function buildTools(db: D1Like, actor: Actor, now: number, chat?: string, ext: E
                 if (typeof a.content !== "string" || !a.content) throw new Error("contenu texte requis");
                 const r = await saveFile(ext, db, { name: cleanName(a.name), bytes: new TextEncoder().encode(a.content), mime: /\.md$/i.test(String(a.name)) ? "text/markdown" : "text/plain", owner: actor.phone, source: "jarvis", note: a.note ? String(a.note) : undefined }, now);
                 return `Fichier #${r.id} « ${r.name} » enregistré (${r.size} octets)`;
+            } },
+        { name: "file_append", description: "Ajoute du texte à la FIN d'un fichier de ton espace (le crée s'il n'existe pas) : journal, notes qui s'allongent. Préfère-le à file_save pour tout ajout : une seule copie, jamais de doublon. Mets la date et un saut de ligne dans le texte ajouté. Renvoie le numéro et la taille.", parameters: obj({ name: str("nom du fichier, ex. journal-precepteur.md"), text: str("texte à ajouter à la fin") }, ["name", "text"]),
+            run: async a => {
+                if (typeof a.text !== "string" || !a.text) throw new Error("texte requis");
+                const r = await appendFile(ext, db, String(a.name), a.text, now, actor.phone);
+                return `Fichier #${r.id} « ${r.name} » ${r.created ? "créé" : "complété"} (${r.size} octets)`;
             } },
         { name: "mail_boxes", description: "Liste les boîtes mail MakerHost que tu gères (hors brighterminds.fr). Lecture seule.", parameters: obj({}),
             run: async () => mailBoxes(ext) },

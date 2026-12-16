@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeWaDb } from "./wa-test-utils";
-import { MAX_FILE, cleanName, deleteFile, listFiles, readFile, saveFile } from "./jarvis-files";
+import { MAX_FILE, appendFile, cleanName, deleteFile, listFiles, readFile, saveFile } from "./jarvis-files";
 import { validateAction } from "./jarvis-registry";
 
 function bucket() {
@@ -26,6 +26,14 @@ describe("espace de stockage", () => {
         expect(await deleteFile(env, db, r.id)).toContain("supprimé");
         expect(env.JARVIS_FILES.m.size).toBe(0);
         await expect(readFile(env, db, r.id)).rejects.toThrow(/introuvable/);
+    });
+    it("append : crée puis complète le même fichier, une seule copie", async () => {
+        const db = fakeWaDb(), env = { JARVIS_FILES: bucket() };
+        const a = await appendFile(env, db, "journal.md", "# 1\n", 1000), b = await appendFile(env, db, "journal.md", "# 2\n", 2000);
+        expect(a.created).toBe(true); expect(b.created).toBe(false); expect(b.id).toBe(a.id); expect(b.size).toBe(8);
+        expect(env.JARVIS_FILES.m.size).toBe(1);
+        expect(await readFile(env, db, a.id)).toContain("# 1\n# 2\n");
+        await expect(appendFile(env, db, "journal.md", "", 3000)).rejects.toThrow(/texte requis/);
     });
     it("binaire : informations seulement ; vide et trop gros refusés ; binding absent", async () => {
         const db = fakeWaDb(), env = { JARVIS_FILES: bucket() };

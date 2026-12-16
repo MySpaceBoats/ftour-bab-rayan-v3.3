@@ -51,6 +51,26 @@ export async function readFile(env: { JARVIS_FILES?: unknown }, db: D1Like, id: 
     return `${f.name} (${text.length} caractères)\n${part}${start + READ_CHARS < text.length ? `\n[… suite : offset ${start + READ_CHARS}]` : ""}`;
 }
 
+/** Ajoute du texte à la fin d'un fichier de Jarvis (le plus récent de ce nom), ou le crée s'il n'existe pas : journal, notes qui s'allongent. */
+export async function appendFile(env: { JARVIS_FILES?: unknown }, db: D1Like, name: string, text: string, now: number, owner?: string): Promise<{ id: number; name: string; size: number; created: boolean }> {
+    await ensureFiles(db);
+    const n = cleanName(name), add = new TextEncoder().encode(text);
+    if (!add.length) throw new Error("texte requis");
+    const f = await db.prepare("SELECT id, key, size FROM jv_file WHERE name=? AND source='jarvis' ORDER BY id DESC LIMIT 1").bind(n).first<{ id: number; key: string; size: number }>();
+    const mime = /\.md$/i.test(n) ? "text/markdown" : "text/plain";
+    if (!f) return { ...(await saveFile(env, db, { name: n, bytes: add, mime, owner, source: "jarvis" }, now)), created: true };
+    const o = await R2(env).get(f.key);
+    if (!o) throw new Error("contenu absent du stockage");
+    const old = new Uint8Array(await new Response(o.body).arrayBuffer()), bytes = new Uint8Array(old.length + add.length);
+    bytes.set(old); bytes.set(add, old.length);
+    if (bytes.length > MAX_FILE) throw new Error(`fichier trop gros (maximum ${MAX_FILE / 1e6} Mo)`);
+    const used = (await db.prepare("SELECT COALESCE(SUM(size),0) AS n FROM jv_file").first<{ n: number }>())?.n ?? 0;
+    if (used + add.length > QUOTA) throw new Error("espace plein (1 Go) : supprime des fichiers (file_delete)");
+    await R2(env).put(f.key, bytes, { httpMetadata: { contentType: mime } });
+    await db.prepare("UPDATE jv_file SET size=? WHERE id=?").bind(bytes.length, f.id).run();
+    return { id: f.id, name: n, size: bytes.length, created: false };
+}
+
 export async function deleteFile(env: { JARVIS_FILES?: unknown }, db: D1Like, id: number): Promise<string> {
     await ensureFiles(db);
     const f = await db.prepare("SELECT key, name FROM jv_file WHERE id=?").bind(id).first<{ key: string; name: string }>();
