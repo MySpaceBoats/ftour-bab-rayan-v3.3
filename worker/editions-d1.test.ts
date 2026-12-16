@@ -8,7 +8,7 @@ const MIGRATION = readFileSync(new URL("./d1/editions.sql", import.meta.url), "u
 function setup(migrate = true) {
   const sqlite = openDb();
   // prod shape before the migration (see schema.generated.sql)
-  sqlite.exec(`CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY AUTOINCREMENT, day_number INTEGER NOT NULL, date TEXT NOT NULL, hijri_date TEXT, capacity INTEGER NOT NULL DEFAULT 120, registered_count INTEGER NOT NULL DEFAULT 0, is_open INTEGER NOT NULL DEFAULT 1, iftar_time TEXT, location TEXT, notes TEXT, created_at TEXT, updated_at TEXT);
+  sqlite.exec(`DROP TABLE IF EXISTS t_ramadan_days; CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY AUTOINCREMENT, day_number INTEGER NOT NULL, date TEXT NOT NULL, hijri_date TEXT, capacity INTEGER NOT NULL DEFAULT 120, registered_count INTEGER NOT NULL DEFAULT 0, is_open INTEGER NOT NULL DEFAULT 1, iftar_time TEXT, location TEXT, notes TEXT, created_at TEXT, updated_at TEXT);
     CREATE UNIQUE INDEX uq_t_ramadan_days_1 ON t_ramadan_days(day_number);
     CREATE UNIQUE INDEX uq_t_ramadan_days_2 ON t_ramadan_days(date);
     ALTER TABLE t_volunteers ADD COLUMN day_id INTEGER;`);

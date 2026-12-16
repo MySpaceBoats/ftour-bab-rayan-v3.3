@@ -13,7 +13,9 @@ export function createHubHarness() {
   const sqlite = openDb();
   sqlite.exec("ALTER TABLE t_volunteers ADD COLUMN day_id INTEGER;");
   sqlite.exec(GALLERY_SCHEMA);
-  sqlite.exec("CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, iftar_time TEXT);");
+  sqlite.exec("DROP TABLE t_ramadan_days;");
+  sqlite.exec("CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, iftar_time TEXT, edition INTEGER NOT NULL DEFAULT 12);");
+  sqlite.exec("INSERT INTO t_ramadan_days (date, edition) VALUES ('2000-01-01', 1), ('2999-12-31', 1);"); // fenêtre Ramadan très large : les inscriptions des tests sont « pendant le Ramadan »
   const d = fakeD1(sqlite);
   const env: HubEnv = { DB: d, JWT_SECRET: "test-secret", MEDIA_BASE_URL: "https://m.test", PUBLIC_APP_URL: "https://site.test", OPENROUTER_API_KEY: "k", AI_MODELS: "m1,m2" };
   const mails: { to: string; subject: string; html: string }[] = [];

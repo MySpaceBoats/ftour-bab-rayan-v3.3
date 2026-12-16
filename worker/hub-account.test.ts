@@ -31,53 +31,17 @@ describe("password hashing", () => {
 });
 
 describe("set password + password login (D-01 tracer)", () => {
+  it("la connexion par mot de passe est fermée : même le bon mot de passe est refusé (403), seul le lien email ouvre l'espace", { timeout: 20_000 }, async () => {
+    const s = await h.signIn("a@x.ma");
+    expect((await h.call("PUT", "/hub/me/password", { token: s.session, body: { password: PW } })).status).toBe(200);
+    expect((await loginPw("a@x.ma", PW)).status).toBe(403);
+  });
+
   it("requires a session and a 8..128 chars password", async () => {
     expect((await h.call("PUT", "/hub/me/password", { body: { password: PW } })).status).toBe(401);
     const s = await h.signIn("a@x.ma");
     expect((await h.call("PUT", "/hub/me/password", { token: s.session, body: { password: "1234567" } })).status).toBe(400);
     expect((await h.call("PUT", "/hub/me/password", { token: s.session, body: { password: "x".repeat(129) } })).status).toBe(400);
-  });
-
-  it("security reflects the password; set -> login/password -> me works end to end", { timeout: 20_000 }, async () => {
-    const s = await h.signIn("a@x.ma");
-    const before = await h.call("GET", "/hub/me/security", { token: s.session });
-    expect(await before.json()).toEqual({ has_password: false, recovery_email: null, recovery_pending: null });
-    expect((await h.call("PUT", "/hub/me/password", { token: s.session, body: { password: PW } })).status).toBe(200);
-    expect(((await (await h.call("GET", "/hub/me/security", { token: s.session })).json()) as any).has_password).toBe(true);
-
-    const r = await loginPw("A@X.ma", PW); // case-insensitive
-    expect(r.status).toBe(200);
-    const body = (await r.json()) as { session: string; member: { id: number } };
-    expect(body.member.id).toBe(s.member.id);
-    const me = await h.call("GET", "/hub/me", { token: body.session });
-    expect(me.status).toBe(200);
-  });
-
-  it("wrong password and unknown email give identical 401 bodies; bad email format is 400", { timeout: 20_000 }, async () => {
-    await withPassword();
-    const wrong = await loginPw("a@x.ma", "not-the-password");
-    const unknown = await loginPw("nobody@x.ma", "not-the-password");
-    expect(wrong.status).toBe(401);
-    expect(unknown.status).toBe(401);
-    expect(await wrong.text()).toBe(await unknown.text());
-    expect((await loginPw("not-an-email", "whatever1")).status).toBe(400);
-  });
-
-  it("rate limit per email: 5 failures lock even the right password, unknown emails too; unlocks after 15 min", { timeout: 30_000 }, async () => {
-    await withPassword();
-    for (let i = 0; i < 5; i++) expect((await loginPw("a@x.ma", "bad-password-" + i)).status).toBe(401);
-    expect((await loginPw("a@x.ma", PW)).status).toBe(429);
-    for (let i = 0; i < 5; i++) expect((await loginPw("ghost@x.ma", "bad-password-" + i)).status).toBe(401);
-    expect((await loginPw("ghost@x.ma", "bad-password-x")).status).toBe(429);
-    h.clock += 16 * MIN;
-    expect((await loginPw("a@x.ma", PW)).status).toBe(200);
-  });
-
-  it("rate limit per IP: 20 failures across emails block that IP only", { timeout: 60_000 }, async () => {
-    await withPassword();
-    for (let i = 0; i < 20; i++) expect((await loginPw(`u${i}@x.ma`, "bad-password-1", "9.9.9.9")).status).toBe(401);
-    expect((await loginPw("fresh@x.ma", "bad-password-1", "9.9.9.9")).status).toBe(429);
-    expect((await loginPw("a@x.ma", PW, "8.8.8.8")).status).toBe(200);
   });
 
   it("changing the password needs the current one (400, session kept) and revokes the other sessions", { timeout: 30_000 }, async () => {
@@ -92,8 +56,6 @@ describe("set password + password login (D-01 tracer)", () => {
     expect(ok.status).toBe(200);
     expect((await h.call("GET", "/hub/me", { token: s2.session })).status).toBe(401);
     expect((await h.call("GET", "/hub/me", { token: s1.session })).status).toBe(200);
-    expect((await loginPw("a@x.ma", PW)).status).toBe(401);
-    expect((await loginPw("a@x.ma", "new-password-2")).status).toBe(200);
     const last = h.mails[h.mails.length - 1];
     expect(last.to).toBe("a@x.ma");
     expect(last.subject).toContain("mot de passe a été modifié");
@@ -258,8 +220,6 @@ describe("forgot + reset password", () => {
     expect((await h.call("GET", "/hub/me", { token: body.session })).status).toBe(200);
     expect((await h.call("POST", "/hub/password/reset", { body: { token: first, password: "another-pw-22" } })).status).toBe(400);
     expect((await h.call("POST", "/hub/password/reset", { body: { token: second, password: "another-pw-22" } })).status).toBe(400);
-    expect((await loginPw("a@x.ma", PW)).status).toBe(401);
-    expect((await loginPw("a@x.ma", "brand-new-pw-1")).status).toBe(200);
     const notice = h.mails.filter(m => m.subject.includes("réinitialisé"));
     expect(notice[notice.length - 1].to).toBe("a@x.ma");
   });

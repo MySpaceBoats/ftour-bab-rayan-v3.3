@@ -4,7 +4,7 @@
  */
 import type { D1Like } from "./gallery-d1";
 import { escapeHtml, sendEmailBatch, type BatchEmail } from "./email";
-import { HubError, TEAM_EMAIL, iso, type MemberRow } from "./hub-d1";
+import { HubError, TEAM_EMAIL, eligibleVolunteerSql, iso, type MemberRow } from "./hub-d1";
 import { appBaseUrl } from "./hub-http";
 
 export const NOTIF_TYPES = ["like", "comment", "gallery", "announcement", "volunteer"] as const;
@@ -87,7 +87,7 @@ export async function setPrefs(d: D1Like, memberId: number, input: Record<string
 
 // ---- email channel ---------------------------------------------------------------
 
-const ELIGIBLE = "EXISTS (SELECT 1 FROM t_volunteers v WHERE lower(v.email) = m.email AND v.status IN ('confirmed','present'))";
+const ELIGIBLE = eligibleVolunteerSql("m.email");
 
 /** Primary email when the member is active, not the team account, still eligible and the email preference for `type` is on. */
 async function emailFor(d: D1Like, memberId: number, type: NotifType): Promise<string | null> {
