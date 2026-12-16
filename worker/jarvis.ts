@@ -11,6 +11,7 @@ import { loadContext } from "./jarvis-files";
 import { report, type ReportEnv } from "./jarvis-report";
 import { resolveProject, type ProjectEnv } from "./jarvis-projects";
 import { memoryContext } from "./jarvis-memory";
+import { projectMap } from "./repo-kb";
 import { claimDue } from "./jarvis-sched";
 import { blockedMessage, ecoModel, reserve, settle, type BudgetEnv, type Plan } from "./jarvis-budget";
 import { getLinePhone, memberByPhone } from "./wa-store";
@@ -21,6 +22,7 @@ const FALLBACK = "Présent. mais je ne peux pas réfléchir pour l'instant.";
 const TOO_MANY = "Trop de demandes d'un coup, réessaie dans une minute.";
 // Plus de plafond d'appels, d'étapes ni de tranches (demande de Reda) : seuls les délais par tranche restent, ils sont techniques.
 const MAX_CALLS = Infinity, MAX_STEPS = Infinity, MAX_SLICES = Infinity, SLICE_MS = 12_000, CRON_SLICE_MS = 40_000;
+const RULE = "Tu dois connaître le contenu de TOUS les projets de Reda et t'y référer vite. Quand on te parle de « mon journal », « l'app », « le site », « OS », un nom de projet ou une fonction que tu ne situes pas : identifie le projet dans la carte ci-dessous, puis kb_search (mots-clés) et gh_read_file AVANT de répondre. Ne dis jamais « je n'ai pas / je ne trouve pas » sans avoir cherché dans la carte, kb_search et memory_search. Ex. : « journal du précepteur » = fonction de MySpaceBoats/ThreeFields (functions/api/preceptor.js), pas un fichier de ton stockage. Si la donnée vit dans une base ou un service que tu ne peux pas atteindre, dis lequel et ce qui te manque. Quand tu apprends où vit quelque chose, garde-le avec memory_add.\n";
 const WAIT = "⏳ Je continue de travailler dessus, je te réponds dans une minute ou deux.";
 const GIVE_UP = "Je n'ai pas fini dans le temps imparti. Redemande en plusieurs fois, plus précisément.";
 const LIMIT = { perMinute: 1000, context: 30, contextChars: 1500, command: 2000, out: 60000 };
@@ -178,7 +180,7 @@ export async function answerCommand(env: JarvisEnv, db: D1Like, a: { actor: Acto
     if (plan === null) return a.quiet ? "" : await blockedMessage(env, db, now);
     const provider = providerOf(env, plan.eco);
     const st: AgentState = { deadline: Date.now() + SLICE_MS, budget: plan.budget, spent: 0 }, flags = { tainted: false };
-    const out = await runAgent([provider], system(a.actor, now, a.chat, a.actor.level === "admin" ? await loadContext(env as any, db) : "", a.actor.level === "admin" ? await memoryContext(db, stripTag(a.text), rp.project.name) : "", projLine), history, limited(jarvisTools(db, actor, now, a.chat, env), flags), MAX_STEPS, st);
+    const out = await runAgent([provider], system(a.actor, now, a.chat, a.actor.level === "admin" ? await loadContext(env as any, db) : "", a.actor.level === "admin" ? await memoryContext(db, stripTag(a.text), rp.project.name) : "", projLine + (a.actor.level === "admin" ? RULE + await projectMap(db) : "")), history, limited(jarvisTools(db, actor, now, a.chat, env), flags), MAX_STEPS, st);
     await settleRun(env, db, plan, st, 0, a.actor.phone, a.chat ?? "", now, actor.project);
     if (st.pending) return (await park(db, { actor: a.actor, chat: a.chat ?? "", msgs: st.msgs!, step: st.step!, tainted: flags.tainted, slices: 1, spent: st.spent, prefix: a.prefix, watch: a.watch }, now)) ? (a.quiet ? "" : WAIT) : GIVE_UP;
     return out ? out.slice(0, LIMIT.out) + HIT(st) : FALLBACK;

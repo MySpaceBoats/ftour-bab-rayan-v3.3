@@ -120,3 +120,16 @@ export async function kbRepos(db: D1Like): Promise<string> {
     const rows = (await db.prepare("SELECT repo, status, files, pushed_at, tops, readme FROM kb_repo ORDER BY repo").all<any>()).results;
     return rows.map(x => `${x.repo} · ${x.status} · ${x.files} fichiers · dernier push ${x.pushed_at || "?"}\n  dossiers : ${x.tops || "?"}\n  ${String(x.readme ?? "").replace(/\s+/g, " ").slice(0, 300)}`).join("\n") || "aucun dépôt indexé pour l'instant (le cron démarre à la prochaine minute)";
 }
+
+/** Carte des projets pour le prompt : une ligne par dépôt indexé (nom : début du README, sinon dossiers racine). Jamais bloquant. */
+export async function projectMap(db: D1Like): Promise<string> {
+    try {
+        const rows = (await db.prepare("SELECT repo, readme, tops FROM kb_repo WHERE status!='error' AND files>0 ORDER BY repo").all<{ repo: string; readme: string | null; tops: string | null }>()).results;
+        if (!rows.length) return "";
+        const line = (r: { repo: string; readme: string | null; tops: string | null }) => {
+            const t = (r.readme ?? "").split("\n").map(x => x.replace(/^[#>*\s-]+/, "").trim()).find(x => x.length > 12) ?? "";
+            return `${r.repo.split("/")[1]} : ${(t || r.tops || "").slice(0, 90)}`;
+        };
+        return `Carte de tes projets (dépôts indexés ; ${rows.length}) :\n${rows.map(line).join("\n")}\n`;
+    } catch { return ""; }
+}
