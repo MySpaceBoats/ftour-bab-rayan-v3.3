@@ -40,7 +40,7 @@ const posInt = (v: unknown): v is number => Number.isInteger(v) && (v as number)
 const where = (d: DayRow) => `jour ${d.day_number} (édition ${d.edition ?? "?"}${d.date ? ", " + d.date : ""})`;
 
 // Même règles que superassistant-tools (safe + WRITE_DENY + READ_DENY), plus : pas de chemin absolu ni de segment « . ».
-function pathOk(p: unknown): p is string {
+export function pathOk(p: unknown): p is string {
     if (typeof p !== "string" || !p || p.length > 300) return false;
     if (p.startsWith("/") || p.includes("..") || /[\0\\]/.test(p)) return false;
     if (p.split("/").some(s => s === "." || s === "")) return false;
