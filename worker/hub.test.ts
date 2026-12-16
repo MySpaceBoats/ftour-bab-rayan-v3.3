@@ -193,6 +193,21 @@ describe("hub http", () => {
   });
 });
 
+describe("hub enter (email seul)", () => {
+  it("éligible: session directe sans lien ; inéligible: 403 ; compte suspendu: 403", async () => {
+    sqlite.prepare("INSERT INTO t_volunteers (first_name,last_name,email,status) VALUES ('A','B','a@x.ma','confirmed')").run();
+    sqlite.prepare("INSERT INTO t_volunteers (first_name,last_name,email,status) VALUES ('N','B','new@x.ma','registered')").run();
+    expect((await call("POST", "/hub/enter", { body: { email: "nobody@x.ma" } })).status).toBe(403);
+    expect((await call("POST", "/hub/enter", { body: { email: "new@x.ma" } })).status).toBe(403);
+    const r = await call("POST", "/hub/enter", { body: { email: "A@X.ma" } });
+    expect(r.status).toBe(200);
+    const s = (await r.json()) as any;
+    expect((await call("GET", "/hub/me", { token: s.session })).status).toBe(200);
+    sqlite.prepare("UPDATE hub_members SET status='suspended'").run();
+    expect((await call("POST", "/hub/enter", { body: { email: "a@x.ma" } })).status).toBe(403);
+  });
+});
+
 describe("hub http hardening", () => {
   const login = (email = "a@x.ma") => call("POST", "/hub/login", { body: { email } });
   const seed = () => sqlite.prepare("INSERT INTO t_volunteers (first_name,last_name,email,status) VALUES ('A','B','a@x.ma','confirmed')").run();

@@ -150,6 +150,19 @@ export async function handleHubRequest(request: Request, env: HubEnv, cors: Reco
       }
       return json({ ok: true });
     }
+    // Connexion par email seul (pas de lien) : l'email d'un bénévole éligible ouvre directement son espace.
+    if (match("POST", /^enter$/)) {
+      const email = emailField((await readJson(request)).email);
+      if (!(await H.isEligible(d, email))) throw new H.HubError("forbidden", "Cet email ne fait pas partie des inscrits du Ramadan");
+      let created: H.MemberRow | null = null;
+      const member = await H.upsertMember(d, email, m => { created = m; });
+      if (member.status !== "active") throw new H.HubError("forbidden", "Compte suspendu");
+      if (created) {
+        const c = created as H.MemberRow;
+        await background("support: new member", () => notifySupport(env, { kind: "hub-signup", title: "Nouvel inscrit sur la Community Space", lines: [["Nom", c.display_name], ["Email", c.email]] }, o => sendMail(o.to, o.subject, o.html)));
+      }
+      return json(await H.createSession(d, member, now()));
+    }
     if (match("POST", /^login\/password$/)) {
       // La connexion se fait uniquement par email (lien à usage unique) : le mot de passe n'ouvre plus l'espace.
       throw new H.HubError("forbidden", "Connexion par lien envoyé par email uniquement");

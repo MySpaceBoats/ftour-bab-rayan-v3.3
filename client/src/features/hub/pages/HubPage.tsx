@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import { toast } from "sonner";
-import { Loader2, MailCheck, Pin } from "lucide-react";
+import { Loader2, Pin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import * as hub from "../api";
@@ -22,7 +22,6 @@ const SCOPES: { id: FeedScope; label: string }[] = [
 const readScope = (): FeedScope => {
   try { const v = localStorage.getItem(SCOPE_KEY); return SCOPES.some(s => s.id === v) ? (v as FeedScope) : "all"; } catch { return "all"; }
 };
-const RESEND_COOLDOWN_S = 30;
 
 /** Logged-out screen frame: gradient background, white card, logo header. */
 function AuthFrame({ children }: { children: React.ReactNode }) {
@@ -45,9 +44,7 @@ function AuthFrame({ children }: { children: React.ReactNode }) {
 export default function HubPage() {
   const [me, setMe] = useState<hub.Member | null | undefined>(undefined); // undefined = loading
   const [email, setEmail] = useState("");
-  const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
   const [loginError, setLoginError] = useState<string | null>(null); // expired or already-used link
   const [notice, setNotice] = useState<string | null>(null); // e.g. session expired mid-visit
   const [resetToken, setResetToken] = useState<string | null>(null);
@@ -102,16 +99,10 @@ export default function HubPage() {
   }, [scope]);
 
   useEffect(() => {
-    const onUnauthorized = () => { setMe(null); setSent(false); setNotice("Votre session a expiré. Demandez un nouveau lien de connexion."); };
+    const onUnauthorized = () => { setMe(null); setNotice("Votre session a expiré. Entrez de nouveau votre email."); };
     window.addEventListener("hub:unauthorized", onUnauthorized);
     return () => window.removeEventListener("hub:unauthorized", onUnauthorized);
   }, []);
-
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const t = setInterval(() => setCooldown(s => Math.max(0, s - 1)), 1000);
-    return () => clearInterval(t);
-  }, [cooldown]);
 
   useEffect(() => {
     if (started.current) return;
@@ -140,7 +131,7 @@ export default function HubPage() {
         if (token || (e instanceof hub.HubApiError && e.status === 401)) hub.setHubToken(null);
         else toast.error((e as Error).message);
         setMe(null);
-        if (token) setLoginError("Ce lien de connexion a expiré ou a déjà été utilisé. Demandez-en un nouveau ci-dessous.");
+        if (token) setLoginError("Ce lien de connexion a expiré ou a déjà été utilisé. Entrez votre email ci-dessous.");
       }
     })();
   }, []);
@@ -150,16 +141,16 @@ export default function HubPage() {
   const sendLink = async (e: React.FormEvent) => {
     e.preventDefault();
     const value = email.trim();
-    if (!value || busy || cooldown > 0) return;
+    if (!value || busy) return;
     setBusy(true);
     setLoginError(null);
     try {
-      await hub.requestLogin(value);
+      const r = await hub.enter(value);
       try { localStorage.setItem(EMAIL_KEY, value); } catch { /* storage unavailable */ }
-      setSent(true);
-      setCooldown(RESEND_COOLDOWN_S);
+      hub.setHubToken(r.session);
+      setMe(r.member);
     } catch (err) {
-      toast.error((err as Error).message);
+      setLoginError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -192,38 +183,7 @@ export default function HubPage() {
           )}
 
           <div className="space-y-4">
-            {sent ? (
-              <div className="space-y-4">
-                <div role="status" className="flex items-start gap-3 rounded-lg bg-emerald-50 p-4 text-sm text-emerald-900">
-                  <MailCheck size={20} className="mt-0.5 shrink-0" aria-hidden />
-                  <span>
-                    Si cet email fait partie des inscrits du Ramadan, un lien de connexion vient d'être envoyé à <strong>{email.trim()}</strong>.
-                    Il est valable <strong>15 minutes</strong>.
-                  </span>
-                </div>
-                <p className="text-center text-xs text-slate-500">
-                  Rien reçu ? Vérifiez vos spams, puis demandez un nouveau lien.
-                </p>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-11 w-full"
-                  disabled={busy || cooldown > 0}
-                  onClick={sendLink}
-                >
-                  {busy
-                    ? <Loader2 size={16} className="animate-spin" aria-hidden />
-                    : cooldown > 0 ? `Renvoyer dans ${cooldown} s` : "Renvoyer le lien"}
-                </Button>
-                <button
-                  type="button"
-                  className="block w-full text-center text-xs text-blue-700 underline"
-                  onClick={() => { setSent(false); setCooldown(0); setLoginError(null); setNotice(null); }}
-                >
-                  Utiliser une autre adresse email
-                </button>
-              </div>
-            ) : (
+            {(
               <form onSubmit={sendLink} className="space-y-5">
                 <div className="space-y-1.5">
                   <label htmlFor="hub-email" className="text-sm font-medium text-slate-700">Votre adresse email</label>
@@ -234,15 +194,13 @@ export default function HubPage() {
                     autoComplete="email"
                     value={email}
                     onChange={e => setEmail(e.target.value)}
-                    aria-describedby="hub-email-hint"
                     placeholder="L'email de votre inscription"
                     className="h-11"
                   />
                 </div>
                 <Button type="submit" className="h-11 w-full bg-blue-700 hover:bg-blue-800" disabled={busy || !email.trim()}>
-                  {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : "Recevoir mon lien de connexion"}
+                  {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : "Accéder à mon espace"}
                 </Button>
-                <p id="hub-email-hint" className="text-center text-xs text-slate-500">Un lien sécurisé, valable 15 minutes, vous est envoyé par email.</p>
               </form>
             )}
           </div>
