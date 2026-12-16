@@ -7,7 +7,7 @@ import { simpleParser } from 'mailparser';
 
 export const IMAP = { host: 'imap.stackmail.com', port: 993 }, SMTP = { host: 'smtp.stackmail.com', port: 465 };
 const EXCLUDED = /@brighterminds\.fr$/i, ADDR = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/, FOLDER = /^[^\u0000-\u001f]{1,80}$/;
-const SIGN = '\n\n— envoyé par Jarvis, assistant de Reda';
+const SIGN = "\n\n— Mr. Jar, l'assistant personnel de Reda";
 const MAX_TEXT = 6000;
 
 // Deux formes du secret : JSON {"adresse":"mot de passe"} (liste fermée) ou simple mot de passe commun (toute adresse sauf brighterminds.fr).

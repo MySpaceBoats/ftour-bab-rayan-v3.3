@@ -41,7 +41,7 @@ describe("Resend", () => {
     it("envoi : expéditeur fixe, un seul destinataire, signature ajoutée", async () => {
         stub({ "/emails": { id: "x1" } });
         await emailSend(env, { to: "a@b.ma", subject: "S", text: "T" });
-        const b = calls.at(-1)!.body; expect(b.to).toEqual(["a@b.ma"]); expect(b.from).toContain("ftourbabrayan.ma"); expect(b.text).toContain("Jarvis");
+        const b = calls.at(-1)!.body; expect(b.to).toEqual(["a@b.ma"]); expect(b.from).toContain("ftourbabrayan.ma"); expect(b.text).toContain("Mr. Jar");
     });
     it("relance : même contenu, refus si plusieurs destinataires", async () => {
         stub({ [`/emails/${E}`]: { to: ["a@b.ma"], subject: "S", html: "<p>x</p>" }, "/emails": { id: "x2" } });

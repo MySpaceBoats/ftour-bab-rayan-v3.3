@@ -79,7 +79,7 @@ const dayDef = (check: (o: Record<string, unknown>) => string | null, col: "is_o
 });
 
 /** Ajoutée côté serveur à l'envoi (jamais dans le texte validé), sans le tag #mrjar : il ferait écho dans le conteneur. */
-export const WA_SIGNATURE = "\n— envoyé par Jarvis, assistant de Reda";
+export const WA_SIGNATURE = "\n— Mr. Jar, l'assistant personnel de Reda";
 const TRIGGER = /#mrjar|hey\s+jarvis/i;
 const label = (s: string) => s.replace(/[\u0000-\u001f*_~`]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
 

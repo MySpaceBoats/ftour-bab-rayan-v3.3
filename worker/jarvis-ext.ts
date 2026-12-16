@@ -2,7 +2,7 @@
 export type ExtEnv = { CLOUDFLARE_API_TOKEN?: string; CLOUDFLARE_ACCOUNT_ID?: string; RESEND_API_KEY?: string; EMAIL_PROVIDER_KEY?: string; WA_AGENT?: unknown; WA_AGENT_SECRET?: string; JARVIS_FILES?: unknown };
 
 export const WORKER = "ftour-bab-rayan-v2", PAGES = "ftour-bab-rayan-v3-3", ZONE = "ftourbabrayan.ma";
-const FROM = "Ftour Bab Rayan <noreply@ftourbabrayan.ma>", REPLY = "contact@ftourbabrayan.ma", SIGN = "\n\n— envoyé par Jarvis, assistant de Reda";
+const FROM = "Ftour Bab Rayan <noreply@ftourbabrayan.ma>", REPLY = "contact@ftourbabrayan.ma", SIGN = "\n\n— Mr. Jar, l'assistant personnel de Reda";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
 export const isVersionId = (v: unknown): v is string => typeof v === "string" && UUID.test(v);

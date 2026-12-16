@@ -246,7 +246,7 @@ describe("confirmation oui/non", () => {
         const id = await proposeAction(d, { kind: "wa_send", payload: { to, text: "Salut" }, summary: "Envoyer à Amina", author: SARA }, NOW);
         await say(SARA.phone, `#mrjar oui ${id}`, NOW + 1000, { DB: d }, noModel());
         const rows = (await d.prepare("SELECT group_jid, text FROM wa_outbox WHERE group_jid=?").bind(to).all<{ group_jid: string; text: string }>()).results;
-        expect(rows).toEqual([{ group_jid: to, text: "Salut\n— envoyé par Jarvis, assistant de Reda" }]);
+        expect(rows).toEqual([{ group_jid: to, text: "Salut\n— Mr. Jar, l'assistant personnel de Reda" }]);
         expect(await status(id)).toMatchObject({ status: "done", result: "Message mis en file pour Amina" });
     });
 
