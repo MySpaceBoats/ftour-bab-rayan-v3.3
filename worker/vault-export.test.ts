@@ -16,10 +16,10 @@ describe("coffre Obsidian", () => {
         expect([...f.keys()]).toEqual(expect.arrayContaining(["memoire/Jarvis.md", "memoire/Personnes/sara.md"]));
         expect(all).toContain("Par [[Sara]]");
         expect(all).toContain("Responsable : [[Sara]]");
-        expect(all).toContain("bonjour");
+        expect(all).not.toContain("bonjour");  // aucun message WhatsApp exporté
         expect(all).not.toContain("secret");      // conversation en opt-out
         expect(all).not.toContain("212600000001"); // aucun numéro de téléphone
-        expect([...f.keys()].some(k => k.startsWith("memoire/WhatsApp/"))).toBe(true);
+        expect([...f.keys()].some(k => k.startsWith("memoire/WhatsApp/"))).toBe(false);
     });
     it("exportVault : sans GITHUB_OWNERS rien ; un seul commit ; arbre identique => inchangé", async () => {
         const db = fakeWaDb();

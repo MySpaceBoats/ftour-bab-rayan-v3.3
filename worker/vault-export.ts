@@ -45,24 +45,7 @@ export async function buildVault(db: D1Like): Promise<Map<string, string>> {
     for (const x of files) f.set(`${D}Fichiers/${x.id}-${slug(x.name)}.md`, md(["fichier"], { nom: x.name, type: x.mime, taille_ko: Math.ceil(x.size / 1000), origine: x.source, date: day(x.created_at) }, `# ${x.name}\n${x.note ?? ""}\nContenu dans le stockage R2 (files_list, file_read), numéro ${x.id}.`));
     stats.Fichiers = files.length;
 
-    // Historique WhatsApp : un fichier par conversation et par mois, conversations en opt-out exclues ; plus récent d'abord jusqu'au plafond.
-    const names = new Map((await rows<{ jid: string; name: string }>(db, "SELECT jid, name FROM wa_contacts")).map(c => [c.jid, c.name]));
-    const off = new Set((await rows<{ chat_jid: string }>(db, "SELECT chat_jid FROM wa_chat_history WHERE enabled=0")).map(r => r.chat_jid));
-    const hist = (await rows<any>(db, "SELECT chat_jid, sender_name, text, ts FROM wa_history ORDER BY ts DESC LIMIT 200000")).filter(h => !off.has(h.chat_jid));
-    const buckets = new Map<string, { title: string; lines: string[] }>();
-    for (const h of hist) {
-        const title = names.get(h.chat_jid) || h.chat_jid.split("@")[0], key = `${D}WhatsApp/${slug(title)}-${slug(h.chat_jid.split("@")[0], 14)}/${day(h.ts).slice(0, 7)}.md`;
-        const b = buckets.get(key) ?? { title, lines: [] };
-        b.lines.push(`- ${day(h.ts)} ${hm(h.ts)} ${link(h.sender_name || "inconnu")} : ${oneLine(h.text).slice(0, 600)}`);
-        buckets.set(key, b);
-    }
-    let size = 0;
-    for (const [k, b] of buckets) { // les mois les plus récents ont été vus en premier
-        const body = md(["whatsapp"], { conversation: b.title }, `# ${b.title} — ${k.slice(-10, -3)}\n${b.lines.reverse().join("\n")}`);
-        if ((size += body.length) > MAX_BYTES) break;
-        f.set(k, body);
-    }
-    stats.WhatsApp = buckets.size;
+    // Confidentialité : l'historique WhatsApp n'est jamais exporté hors de la base.
     f.set(`${D}Jarvis.md`, md(["index"], { genere: new Date().toISOString().slice(0, 16) }, `# Mémoire de Jarvis\nExport automatique (chaque nuit) de la mémoire Cloudflare : ne pas éditer ce dossier, écris tes notes en dehors de \`memoire/\`.\n\n${Object.entries(stats).map(([k, n]) => `- ${k} : ${n}`).join("\n")}\n\nPersonnes : ${people.map(p => link(p.name)).join(" ")}\n`));
     return f;
 }

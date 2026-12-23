@@ -423,7 +423,7 @@ ACTIONS.file_delete = {
 
 ACTIONS.vault_export = {
     minLevel: "admin",
-    validate: () => ({ ok: true, payload: {}, summary: "Exporter maintenant la mémoire de Jarvis (notes, tâches, événements, rappels, dépôts, fichiers, historique WhatsApp hors opt-out) vers le coffre Obsidian du dépôt GitHub privé jarvis-memory" }),
+    validate: () => ({ ok: true, payload: {}, summary: "Exporter maintenant la mémoire de Jarvis (notes, tâches, événements, rappels, dépôts, fichiers ; jamais les messages WhatsApp) vers le coffre Obsidian du dépôt GitHub privé jarvis-memory" }),
     run: async env => `Export du coffre : ${await exportVault(env, env.DB, Date.now())}`,
 };
 
