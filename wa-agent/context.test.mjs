@@ -372,3 +372,11 @@ test('fileEntry : document en privé, image en groupe, trop gros, hors notify', 
   assert.equal(fileEntry({ type: 'append', m: doc, ownJid: '', sent, disabledChats: none }), null);
   assert.equal(fileEntry({ type: 'notify', m: doc, ownJid: '', sent, disabledChats: new Set(['212600000000@s.whatsapp.net']) }), null);
 });
+
+test('classifyMessage : le message cité accompagne la demande ; vocal transféré marqué', () => {
+  const ownJid = '212611111111@s.whatsapp.net', sent = { hasId: () => false, hasText: () => false };
+  const m = { key: { remoteJid: ownJid, id: 'Q1', fromMe: true }, message: { extendedTextMessage: { text: '#mrjar', contextInfo: { quotedMessage: { conversation: 'ajoute Hind' } } } } };
+  assert.equal(classifyMessage({ type: 'notify', m, ownJid, sent }).payload.quoted, 'ajoute Hind');
+  const a = { key: { remoteJid: ownJid, id: 'V1', fromMe: true }, message: { audioMessage: { seconds: 5, contextInfo: { isForwarded: true } } } };
+  assert.equal(audioEntry({ type: 'notify', m: a, ownJid, sent, disabledChats: new Set() }).forwarded, true);
+});

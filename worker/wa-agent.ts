@@ -247,7 +247,8 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
             const stored = !isCmd && await recordHistory(db, { id: body.id, chat: body.chat, phone, name, text: "🎤 " + t, ts }, now);
             // Non-membre : jamais transmis à handleInbound (il y enfilerait un refus).
             // Admin en message privé : tout vocal est traité, sans mot déclencheur (groupes : mot déclencheur requis).
-            const triggered = !!member && (spokenTrigger(t) || (member.level === "admin" && !body.chat.endsWith("@g.us")));
+            // Vocal transféré = paroles d'un tiers : enregistré, jamais exécuté.
+            const triggered = !!member && body.forwarded !== true && (spokenTrigger(t) || (member.level === "admin" && !body.chat.endsWith("@g.us")));
             if (triggered) {
                 const answer: AnswerFn = answerOverride ?? (a => answerCommand(env, db, a, now));
                 await handleInbound(db, { id: body.id, group: body.chat, from, text: "#mrjar " + (isCmd ? cmd : t), context: [] }, now, answer, waitUntil, { ...env, DB: db });
