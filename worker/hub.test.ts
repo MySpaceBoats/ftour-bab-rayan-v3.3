@@ -66,7 +66,7 @@ async function signIn(email = "a@x.ma") {
 
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
-  sqlite.exec("CREATE TABLE t_volunteers (id INTEGER PRIMARY KEY AUTOINCREMENT, first_name TEXT, last_name TEXT, email TEXT, status TEXT);");
+  sqlite.exec("CREATE TABLE t_volunteers (id INTEGER PRIMARY KEY AUTOINCREMENT, first_name TEXT, last_name TEXT, email TEXT, status TEXT, created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, edition INTEGER DEFAULT 12); INSERT INTO t_ramadan_days (date) VALUES ('2000-01-01'), ('2999-12-31');");
   sqlite.exec(readFileSync(new URL("./d1/hub.sql", import.meta.url), "utf8"));
   sqlite.exec(GALLERY_SCHEMA);
   r2 = new Map();
@@ -190,6 +190,21 @@ describe("hub http", () => {
     expect((await call("PUT", `/hub/admin/members/${a.member.id}`, { admin: "admin", body: { status: "suspended" } })).status).toBe(200);
     expect((await call("GET", "/hub/me", { token: a.session })).status).toBe(401);
     expect((await call("PUT", `/hub/admin/members/${a.member.id}`, { admin: "admin", body: { status: "nope" } })).status).toBe(400);
+  });
+});
+
+describe("hub enter (email seul)", () => {
+  it("éligible: session directe sans lien ; inéligible: 403 ; compte suspendu: 403", async () => {
+    sqlite.prepare("INSERT INTO t_volunteers (first_name,last_name,email,status) VALUES ('A','B','a@x.ma','confirmed')").run();
+    sqlite.prepare("INSERT INTO t_volunteers (first_name,last_name,email,status) VALUES ('N','B','new@x.ma','registered')").run();
+    expect((await call("POST", "/hub/enter", { body: { email: "nobody@x.ma" } })).status).toBe(403);
+    expect((await call("POST", "/hub/enter", { body: { email: "new@x.ma" } })).status).toBe(403);
+    const r = await call("POST", "/hub/enter", { body: { email: "A@X.ma" } });
+    expect(r.status).toBe(200);
+    const s = (await r.json()) as any;
+    expect((await call("GET", "/hub/me", { token: s.session })).status).toBe(200);
+    sqlite.prepare("UPDATE hub_members SET status='suspended'").run();
+    expect((await call("POST", "/hub/enter", { body: { email: "a@x.ma" } })).status).toBe(403);
   });
 });
 
