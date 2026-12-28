@@ -9,9 +9,11 @@ import {
   ArrowRight,
   Heart,
   Leaf,
+  Briefcase,
 } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import MondeShop from "../components/MondeShop";
+import { ENTREPRISES_TEXT } from "./Entreprises";
 
 export default function CommerceSolidaire() {
   const { t, dir, lang } = useI18n();
@@ -43,6 +45,15 @@ export default function CommerceSolidaire() {
       title: t.boutique.terroirTitle,
       description: t.boutique.terroirDesc,
       cta: t.boutique.terroirCta,
+    },
+    {
+      key: "entreprises",
+      href: `/${lang}/entreprises`,
+      icon: Briefcase,
+      color: "#9DB4D0",
+      title: (ENTREPRISES_TEXT[lang] ?? ENTREPRISES_TEXT.fr).title,
+      description: (ENTREPRISES_TEXT[lang] ?? ENTREPRISES_TEXT.fr).desc,
+      cta: (ENTREPRISES_TEXT[lang] ?? ENTREPRISES_TEXT.fr).cta,
     },
   ];
 
@@ -105,7 +116,7 @@ export default function CommerceSolidaire() {
             >
               {t.boutique.title}
             </h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
               {boutiqueCategories.map((cat) => {
                 const Icon = cat.icon;
                 return (
