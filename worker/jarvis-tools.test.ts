@@ -35,7 +35,7 @@ const keys = (v: unknown, out: string[] = []): string[] => {
 describe("jarvisTools", () => {
     it("expose exactement les outils attendus", async () => {
         const { tools } = await setup();
-        expect(tools.map(x => x.name).sort()).toEqual(["chiffres", "db_schema", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
+        expect(tools.map(x => x.name).sort()).toEqual(["budget_status", "cf_dns_list", "cf_email_routing", "cf_status", "cf_zones", "chiffres", "db_schema", "email_log", "event_add", "events_list", "file_append", "file_read", "file_save", "files_list", "gh_list_files", "gh_list_prs", "gh_list_runs", "gh_read_file", "gh_search_code", "history_recent", "history_search", "kb_repos", "kb_search", "mail_boxes", "mail_folders", "mail_list", "mail_read", "memory_add", "memory_search", "memory_update", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "schedule_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
     });
     it("note_add écrit avec author = actor.name", async () => {
         const { t, db } = await setup();
@@ -169,9 +169,9 @@ describe("jarvisTools", () => {
         await expect(t("propose_action").run({ kind: "day_set_open", payload: { day_number: 999, open: true } })).rejects.toThrow(/jour/);
         expect(((await db.prepare("SELECT COUNT(*) AS n FROM jarvis_actions").first()) as any).n).toBe(0);
     });
-    it("admin: 16 outils, écritures comprises", async () => {
+    it("admin: 43 outils, écritures comprises", async () => {
         const { tools } = await setup();
-        expect(tools.map(t => t.name).sort()).toEqual(["chiffres", "db_schema", "event_add", "events_list", "history_recent", "history_search", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
+        expect(tools.map(t => t.name).sort()).toEqual(["budget_status", "cf_dns_list", "cf_email_routing", "cf_status", "cf_zones", "chiffres", "db_schema", "email_log", "event_add", "events_list", "file_append", "file_read", "file_save", "files_list", "gh_list_files", "gh_list_prs", "gh_list_runs", "gh_read_file", "gh_search_code", "history_recent", "history_search", "kb_repos", "kb_search", "mail_boxes", "mail_folders", "mail_list", "mail_read", "memory_add", "memory_search", "memory_update", "note_add", "notes_list", "propose_action", "query_db", "reminder_add", "reminder_cancel", "reminders_list", "schedule_list", "task_add", "task_done", "tasks_list", "wa_chats", "wa_contacts_search"]);
     });
     it("query_db et db_schema : admin seulement", async () => {
         const { t, db } = await setup();
@@ -372,5 +372,25 @@ describe("propose_action wa_send : self-chat seulement", () => {
         expect(q).toHaveLength(1);
         expect(q[0].group_jid).toBe("212600000000@s.whatsapp.net");
         expect(q[0].text).toContain("Secret");
+    });
+});
+
+describe("outils GitHub en lecture", () => {
+    it("exposés aux admins avec repo, absents pour un membre", async () => {
+        const db = fakeWaDb();
+        const admin = jarvisTools(db, { name: "A", phone: "1", level: "admin" } as any, 0, undefined, { GITHUB_OWNERS: "MySpaceBoats", GITHUB_REPO: "MySpaceBoats/x" } as any).map(t => t.name);
+        expect(admin).toEqual(expect.arrayContaining(["gh_list_files", "gh_read_file", "gh_search_code", "gh_list_prs"]));
+        const member = jarvisTools(db, { name: "M", phone: "2", level: "member" } as any, 0).map(t => t.name);
+        expect(member.some(n => n.startsWith("gh_"))).toBe(false);
+    });
+});
+
+describe("sh_check : commandes autorisées sans confirmation", () => {
+    it("accepte tests et lecture, refuse chaînage, redirection, substitution et chemins système", async () => {
+        const { shCheckAllowed } = await import("./jarvis-tools");
+        for (const ok of ["pnpm test", "pnpm install --frozen-lockfile", "pnpm exec vitest run worker/jarvis.test.ts", "npx tsc --noEmit", "git log --oneline -5", "grep -rn kb_search worker", "cat worker/jarvis.ts"])
+            expect(shCheckAllowed(ok), ok).toBe(true);
+        for (const no of ["pnpm test; rm -rf /", "pnpm test && curl x", "cat a | sh", "echo $(id)", "cat `id`", "ls > out", "cat /etc/passwd", "cat ../x", "rm -rf x", "git push origin main", "pnpm install", "curl https://x", "pnpm test\nid", "", 42])
+            expect(shCheckAllowed(no), String(no)).toBe(false);
     });
 });

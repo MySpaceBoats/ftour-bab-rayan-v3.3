@@ -13,7 +13,7 @@ const NO = /^(?:non|annule)(?:\s+(\d{1,9}))?$/i;
 
 /** Réponse de confirmation exacte (texte sans le tag) ; tout le reste vaut null et passe par le modèle. */
 export function parseConfirmation(text: string): { verdict: "yes" | "no"; id?: number } | null {
-    const t = text.trim().replace(/[\s!.]+$/, "");
+    const t = text.trim().replace(/^(?:mr?\s?jar|jarvis)[\s,:]+/i, "").replace(/[\s!.]+$/, ""); // « Mrjar oui » sans #
     for (const [re, verdict] of [[YES, "yes"], [NO, "no"]] as const) {
         const m = re.exec(t);
         if (!m) continue;
@@ -73,3 +73,6 @@ export async function openSession(keyB64: string, sealed: string): Promise<strin
     const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: data.slice(0, 12) }, key, data.slice(12));
     return new TextDecoder().decode(pt);
 }
+
+// Les textes générés par le modèle ne doivent jamais pouvoir servir de commande : le tag n'y survit pas (seuls les textes serveur le portent).
+export const neutralizeTag = (t: string) => t.replace(/#+mrjar/gi, "mrjar").replace(/hey\s+jarvis/gi, "hey-jarvis");

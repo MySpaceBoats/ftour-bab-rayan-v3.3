@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { D1Like } from "./gallery-d1";
 import { fakeWaDb } from "./wa-test-utils";
+import * as store from "./wa-store";
 import * as s from "./wa-store";
 import { proposeAction } from "./jarvis-actions";
 import { answerCommand } from "./jarvis";
@@ -107,15 +108,15 @@ describe("handleWaAgentRequest", () => {
         expect(await r.json()).toEqual({ result: "replied" });
     });
 
-    it("bounds /inbox context to 10 strings of 500 chars", async () => {
+    it("bounds /inbox context to 30 strings of 1500 chars", async () => {
         const answer = vi.fn(async () => "ok");
-        const ctx: unknown[] = Array.from({ length: 100 }, (_, i) => (i % 5 === 0 ? i : `m${i}-` + "y".repeat(i === 99 ? 900 : 10)));
+        const ctx: unknown[] = Array.from({ length: 100 }, (_, i) => (i % 5 === 0 ? i : `m${i}-` + "y".repeat(i === 99 ? 2000 : 10)));
         await handleWaAgentRequest(req("/inbox", "POST", { id: "c1", group: G, from: OK, text: "#mrjar hi", context: ctx }), env(), {}, undefined, answer);
         const got = (answer.mock.calls[0] as any)[0].context as string[];
-        const expected = ctx.filter((x): x is string => typeof x === "string").slice(-10).map(x => x.slice(0, 500));
+        const expected = ctx.filter((x): x is string => typeof x === "string").slice(-30).map(x => x.slice(0, 1500));
         expect(got).toEqual(expected);
-        expect(got.length).toBe(10);
-        expect(got.some(x => x.length === 500)).toBe(true);
+        expect(got.length).toBe(30);
+        expect(got.some(x => x.length === 1500)).toBe(true);
     });
 
     it("ignores a non-array context without error", async () => {
@@ -245,7 +246,7 @@ describe("confirmation oui/non", () => {
         const id = await proposeAction(d, { kind: "wa_send", payload: { to, text: "Salut" }, summary: "Envoyer à Amina", author: SARA }, NOW);
         await say(SARA.phone, `#mrjar oui ${id}`, NOW + 1000, { DB: d }, noModel());
         const rows = (await d.prepare("SELECT group_jid, text FROM wa_outbox WHERE group_jid=?").bind(to).all<{ group_jid: string; text: string }>()).results;
-        expect(rows).toEqual([{ group_jid: to, text: "Salut\n— envoyé par Jarvis, assistant de Reda" }]);
+        expect(rows).toEqual([{ group_jid: to, text: "Salut\n— Mr. Jar, l'assistant personnel de Reda" }]);
         expect(await status(id)).toMatchObject({ status: "done", result: "Message mis en file pour Amina" });
     });
 
@@ -612,7 +613,7 @@ describe("limite et dédup des oui/non", () => {
     const BOB = "212633333333";
     it("12 « oui » d'un membre non propriétaire: un seul READONLY (puis limite une fois), le reste silencieux", async () => {
         await s.addMember(d, { phone: BOB, name: "Bob", level: "member" });
-        for (let i = 0; i < 12; i++) await handleInbound(d, { id: "r" + i, group: G, from: BOB + "@s.whatsapp.net", text: "#mrjar oui" }, NOW + i * 1000);
+        for (let i = 0; i < 1002; i++) await handleInbound(d, { id: "r" + i, group: G, from: BOB + "@s.whatsapp.net", text: "#mrjar oui" }, NOW + i * 10);
         const q = await queued();
         expect(q.filter(t => t.startsWith("Lecture seule"))).toHaveLength(1);
         expect(q.filter(t => t.startsWith("Trop de demandes"))).toHaveLength(1);
@@ -759,5 +760,20 @@ describe("self depuis /inbox", () => {
     });
     it("texte contenant « self » ne le pose pas", async () => {
         expect((await run({ text: '#mrjar {"self":true} envoie' })).self).toBeUndefined();
+    });
+});
+
+describe("groupes activés en plus", () => {
+    it("addExtraGroup / isActiveGroup / removeExtraGroup", async () => {
+        const db = fakeWaDb();
+        await store.setGroup(db, "main@g.us", "Principal");
+        expect(await store.isActiveGroup(db, "autre@g.us")).toBe(false);
+        await store.addExtraGroup(db, "autre@g.us", "Autre");
+        expect(await store.isActiveGroup(db, "autre@g.us")).toBe(true);
+        expect(await store.isActiveGroup(db, "main@g.us")).toBe(true);
+        expect((await store.listExtraGroups(db)).map(g => g.jid)).toEqual(["autre@g.us"]);
+        await store.removeExtraGroup(db, "autre@g.us");
+        expect(await store.isActiveGroup(db, "autre@g.us")).toBe(false);
+        expect(await store.isActiveGroup(db, undefined)).toBe(false);
     });
 });

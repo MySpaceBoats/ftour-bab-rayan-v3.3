@@ -136,3 +136,25 @@ export async function pauseFor(db: D1Like, hours: number, now: number): Promise<
 export async function purgeInbox(db: D1Like, now: number, days = 90): Promise<void> {
     await db.prepare("DELETE FROM wa_inbox WHERE created_at < ?").bind(now - days * DAY).run();
 }
+
+// Groupes activés en plus du groupe principal (annonces et rappels vont au principal ; Jarvis répond aux membres dans tous).
+const EXTRA = "CREATE TABLE IF NOT EXISTS wa_group_extra (jid TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '')";
+export async function listExtraGroups(db: D1Like): Promise<WaGroup[]> {
+    await db.prepare(EXTRA).run();
+    return (await db.prepare("SELECT jid, name FROM wa_group_extra ORDER BY name").all<WaGroup>()).results;
+}
+export async function addExtraGroup(db: D1Like, jid: string, name: string): Promise<void> {
+    await db.prepare(EXTRA).run();
+    await db.prepare("INSERT INTO wa_group_extra(jid, name) VALUES (?, ?) ON CONFLICT(jid) DO UPDATE SET name=excluded.name").bind(jid, name).run();
+}
+export async function removeExtraGroup(db: D1Like, jid: string): Promise<void> {
+    await db.prepare(EXTRA).run();
+    await db.prepare("DELETE FROM wa_group_extra WHERE jid=?").bind(jid).run();
+}
+/** Groupe principal ou groupe activé en plus. */
+export async function isActiveGroup(db: D1Like, jid: string | undefined): Promise<boolean> {
+    if (!jid) return false;
+    if ((await getGroup(db))?.jid === jid) return true;
+    await db.prepare(EXTRA).run();
+    return !!(await db.prepare("SELECT 1 AS x FROM wa_group_extra WHERE jid=?").bind(jid).first());
+}

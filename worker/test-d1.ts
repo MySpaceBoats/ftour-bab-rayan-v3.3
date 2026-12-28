@@ -26,7 +26,7 @@ export function fakeD1(sqlite: Sqlite): D1Like {
 /** Fresh database: t_volunteers stub + hub.sql + pro.sql. */
 export function openDb(): Sqlite {
   const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec("CREATE TABLE t_volunteers (id INTEGER PRIMARY KEY AUTOINCREMENT, first_name TEXT, last_name TEXT, email TEXT, status TEXT);");
+  sqlite.exec("CREATE TABLE t_volunteers (id INTEGER PRIMARY KEY AUTOINCREMENT, first_name TEXT, last_name TEXT, email TEXT, status TEXT, created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, iftar_time TEXT, edition INTEGER NOT NULL DEFAULT 12); INSERT INTO t_ramadan_days (date) VALUES ('2000-01-01'), ('2999-12-31');");
   for (const f of ["hub.sql", "pro.sql", "marketplace.sql", "stay.sql", "ai.sql", "moderation.sql"]) sqlite.exec(readFileSync(new URL(`./d1/${f}`, import.meta.url), "utf8"));
   return sqlite;
 }

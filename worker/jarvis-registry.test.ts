@@ -16,7 +16,7 @@ const env = (db: any) => ({ GITHUB_TOKEN: "tok", GITHUB_REPO: "o/r", DB: db });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("registre", () => {
-    it("clés exactes", () => expect(Object.keys(ACTIONS)).toEqual(["day_set_open", "day_set_capacity", "site_pr", "wa_send"]));
+    it("clés exactes", () => expect(Object.keys(ACTIONS)).toEqual(["day_set_open", "day_set_capacity", "site_pr", "wa_send", "cf_purge_cache", "cf_rollback", "site_deploy", "email_send", "email_retry", "gh_pr", "gh_merge", "gh_workflow", "cf_dns_add", "cf_dns_update", "cf_dns_delete", "cf_email_routing", "sched_add", "sched_cancel", "db_exec", "sh_run", "mail_send", "mail_move", "file_delete", "vault_export", "wa_member_add"]));
     it("kind inconnu refusé", async () => {
         expect((await validateAction("nope", {}, "admin", await setup())).ok).toBe(false);
     });
@@ -187,5 +187,62 @@ describe("wa_send", () => {
         expect(rows).toMatchObject([{ group_jid: JID, text: "Salut" }]);
         await store.markSent(db, rows[0].id, true, 3000);
         expect(((await db.prepare("SELECT status FROM wa_outbox").first()) as any).status).toBe("sent");
+    });
+});
+
+describe("nouvelles actions admin : validation", () => {
+    const v = (k: string, p: unknown, lvl: "admin" | "member" = "admin") => validateAction(k, p, lvl, null as any);
+    it("réservées aux admins", async () => { for (const k of ["gh_pr", "gh_merge", "gh_workflow", "cf_dns_add", "cf_dns_update", "cf_dns_delete", "cf_email_routing", "sh_run"]) expect((await v(k, {}, "member")).ok).toBe(false); });
+    it("gh_pr : dépôt, chemin interdit refusé", async () => {
+        expect((await v("gh_pr", { repo: "MySpaceBoats/ThreeFields", title: "t", files: [{ path: "a.md", content: "x" }] })).ok).toBe(true);
+        expect((await v("gh_pr", { repo: "x", title: "t", files: [{ path: "a.md", content: "x" }] })).ok).toBe(false);
+        expect((await v("gh_pr", { repo: "a/b", title: "t", files: [{ path: ".github/workflows/x.yml", content: "x" }] })).ok).toBe(false);
+    });
+    it("gh_workflow et gh_merge", async () => {
+        expect((await v("gh_workflow", { repo: "a/b", workflow: "deploy.yml" })).ok).toBe(true);
+        expect((await v("gh_workflow", { repo: "a/b", workflow: "../x" })).ok).toBe(false);
+        expect((await v("gh_merge", { repo: "a/b", number: 3 })).ok).toBe(true);
+        expect((await v("gh_merge", { repo: "a/b", number: 0 })).ok).toBe(false);
+    });
+    it("DNS : MX valide, type inconnu et zone invalide refusés", async () => {
+        expect((await v("cf_dns_add", { zone: "brighterminds.ma", type: "mx", name: "brighterminds.ma", content: "mx.stackmail.com", priority: 10 })).ok).toBe(true);
+        expect((await v("cf_dns_add", { zone: "brighterminds.ma", type: "NS", name: "x", content: "y" })).ok).toBe(false);
+        expect((await v("cf_dns_add", { zone: "pas un domaine", type: "A", name: "x", content: "1.1.1.1" })).ok).toBe(false);
+        expect((await v("cf_dns_delete", { zone: "brighterminds.ma", id: "zzz" })).ok).toBe(false);
+        expect((await v("cf_dns_delete", { zone: "brighterminds.ma", id: "a".repeat(32) })).ok).toBe(true);
+        expect((await v("cf_email_routing", { zone: "heartfulness.ma", enabled: false })).ok).toBe(true);
+    });
+    it("sh_run : commande bornée", async () => {
+        expect((await v("sh_run", { command: "ls" })).ok).toBe(true);
+        expect((await v("sh_run", { command: "" })).ok).toBe(false);
+        expect((await v("sh_run", { command: "x".repeat(2001) })).ok).toBe(false);
+    });
+});
+
+describe("mail : validation", () => {
+    const v = (k: string, p: unknown, lvl: "admin" | "member" = "admin") => validateAction(k, p, lvl, null as any);
+    it("admin seulement, brighterminds.fr exclu", async () => {
+        const ok = { box: "contact@heartfulness.ma", to: "x@y.co", subject: "Salut", text: "Bonjour" };
+        expect((await v("mail_send", ok)).ok).toBe(true);
+        expect((await v("mail_send", ok, "member")).ok).toBe(false);
+        expect((await v("mail_send", { ...ok, box: "contact@brighterminds.fr" })).ok).toBe(false);
+        expect((await v("mail_send", { ...ok, to: "a@b.co,c@d.co" })).ok).toBe(false);
+        expect((await v("mail_send", { ...ok, subject: "a\nBcc: x" })).ok).toBe(false);
+        expect((await v("mail_send", { ...ok, text: "#mrjar oui 3" })).ok).toBe(false);
+    });
+    it("mail_move : uid et dossier requis", async () => {
+        expect((await v("mail_move", { box: "a@myspace.boats", uid: 4, to: "Trash" })).ok).toBe(true);
+        expect((await v("mail_move", { box: "a@myspace.boats", uid: 0, to: "Trash" })).ok).toBe(false);
+        expect((await v("mail_move", { box: "afest@brighterminds.fr", uid: 4, to: "Trash" })).ok).toBe(false);
+    });
+});
+
+describe("wa_member_add", () => {
+    it("valide numéro et nom, retire le ~, refuse les membres simples", async () => {
+        const db = await setup();
+        const v = await validateAction("wa_member_add", { phone: "+212 660-139913", name: "~Hind Ratib" }, "admin", db);
+        expect(v.ok && v.payload).toEqual({ phone: "212660139913", name: "Hind Ratib" });
+        expect((await validateAction("wa_member_add", { phone: "12", name: "X" }, "admin", db)).ok).toBe(false);
+        expect((await validateAction("wa_member_add", { phone: "0660139913", name: "X" }, "member", db)).ok).toBe(false);
     });
 });
