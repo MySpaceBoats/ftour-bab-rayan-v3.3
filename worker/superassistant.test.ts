@@ -89,3 +89,39 @@ describe("superassistant tools", () => {
     await expect(find("read_file", true)!.run({ path: ".env.production.local" })).rejects.toThrow(/illisible/);
   });
 });
+
+describe("superassistant multi-dépôts", () => {
+  const stub = () => { const urls: string[] = []; vi.stubGlobal("fetch", async (u: string) => (urls.push(u), new Response(JSON.stringify(u.endsWith("/other") ? { default_branch: "master" } : u.includes("/pulls") ? [] : { default_branch: "master" }), { status: 200 }))); return urls; };
+  const get = (e: object, n: string) => tools({ GITHUB_TOKEN: "tok", ...e }, false).find(x => x.name === n)!;
+
+  it("sans GITHUB_OWNERS : pas de paramètre repo, dépôt par défaut seulement", async () => {
+    expect((get({}, "list_prs").parameters as any).properties.repo).toBeUndefined();
+  });
+
+  it("avec GITHUB_OWNERS : dépôt d'un compte autorisé accepté, autre compte refusé", async () => {
+    const urls = stub(), t = get({ GITHUB_OWNERS: "MySpaceBoats, reda-sebbani" }, "list_prs");
+    expect((t.parameters as any).properties.repo).toBeDefined();
+    await t.run({ repo: "reda-sebbani/landing-casa" });
+    expect(urls.some(u => u.includes("/repos/reda-sebbani/landing-casa/pulls"))).toBe(true);
+    await expect(t.run({ repo: "inconnu/x" })).rejects.toThrow(/refusé/);
+    await expect(t.run({ repo: "reda-sebbani/../x" })).rejects.toThrow(/refusé/);
+  });
+
+  it("branche par défaut du dépôt visé protégée sans allow", async () => {
+    stub();
+    await expect(get({ GITHUB_OWNERS: "reda-sebbani" }, "write_file").run({ repo: "reda-sebbani/landing-casa", path: "a.txt", content: "x", message: "m", branch: "master" })).rejects.toThrow(/désactivé/);
+  });
+});
+
+describe("superassistant jeton par compte", () => {
+  it("choisit GITHUB_TOKEN_<propriétaire> selon le dépôt visé", async () => {
+    const auth: string[] = [];
+    vi.stubGlobal("fetch", async (u: string, i?: RequestInit) => (auth.push(`${u.split("/repos/")[1]?.split("/")[0]}:${(i?.headers as any).Authorization}`), new Response(JSON.stringify(u.endsWith("/landing") ? { default_branch: "main" } : []), { status: 200 })));
+    const t = tools({ GITHUB_TOKEN: "defaut", GITHUB_TOKEN_REDA_SEBBANI: "tokR", GITHUB_TOKEN_MYSPACEBOATS: "tokM", GITHUB_OWNERS: "MySpaceBoats,reda-sebbani" }, false).find(x => x.name === "list_prs")!;
+    await t.run({ repo: "reda-sebbani/landing" });
+    await t.run({ repo: "MySpaceBoats/autre" });
+    await t.run({});
+    expect(auth).toContain("reda-sebbani:Bearer tokR"); expect(auth).toContain("MySpaceBoats:Bearer tokM");
+    expect(auth.every(a => !a.includes("defaut"))).toBe(true);
+  });
+});

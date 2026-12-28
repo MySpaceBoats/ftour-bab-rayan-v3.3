@@ -9,8 +9,9 @@ import makeWASocket, { ALL_WA_PATCH_NAMES, Browsers, DisconnectReason, downloadM
 import pino from 'pino';
 import QRCode from 'qrcode';
 import { authSnapshot } from './auth-hash.mjs';
+import { handleMail, loadBoxes } from './mail.mjs';
 import { deliverBatch } from './deliver.mjs';
-import { AUDIO_MAX_BYTES, audioEntry, classifyMessage, chatContacts, contactEntries, createSentMemory, groupContacts, historyEntry, historySyncEntries, normalizeOwnJid, pushContext, sendRecorded, senderContacts, takeContext } from './context.mjs';
+import { AUDIO_MAX_BYTES, FILE_MAX_BYTES, audioEntry, fileEntry, classifyMessage, chatContacts, contactEntries, createSentMemory, groupContacts, historyEntry, historySyncEntries, normalizeOwnJid, pushContext, sendRecorded, senderContacts, takeContext } from './context.mjs';
 
 const { API, SECRET } = process.env;
 const AUTH = '/tmp/wa-auth';
@@ -44,7 +45,7 @@ async function pushState(patch = {}) {
 }
 
 // Remplace la liste ; en cas d'erreur on garde l'ancienne (le Worker reste l'autorité). Aucun texte de message n'est loggé.
-let historyOkAt = Date.now();
+let historyOkAt = Date.now(), historyCheckedAt = 0;
 async function refreshHistoryChats() {
   try { disabledChats = new Set((await call('/history-chats', 'GET')).disabled ?? []); historyOkAt = Date.now(); }
   catch (e) { console.error('history-chats :', e.message); if (Date.now() - historyOkAt > 60_000) disabledChats = new Set(); } // échec : après 60 s on vide le pré-filtre et on poste, le Worker tranche
@@ -55,19 +56,40 @@ const historyQueue = [];
 let draining = false;
 // Notes vocales : file mémoire bornée, traitée séquentiellement en arrière-plan (ne bloque pas les messages texte). Perte acceptée.
 const audioQueue = [];
-let audioDraining = false;
+let audioDraining = 0;
+const AUDIO_PARALLEL = 3; // notes vocales transcrites 3 par 3 (une seule à la fois avant)
 async function drainAudio() {
-  if (audioDraining) return;
-  audioDraining = true;
+  while (audioDraining < AUDIO_PARALLEL && audioQueue.length) {
+    audioDraining++;
+    (async () => {
+      try {
+        for (let job; (job = audioQueue.shift()); ) {
+          try {
+            const buf = await downloadMediaMessage(job.m, 'buffer', {}, { logger, reuploadRequest: job.update });
+            if (!buf?.length || buf.length > AUDIO_MAX_BYTES) { console.error('audio : taille refusée'); continue; }
+            await call('/audio', 'POST', { ...job.entry, audio: buf.toString('base64') });
+          } catch (e) { console.error('audio :', e.message); }
+        }
+      } finally { audioDraining--; }
+    })();
+  }
+}
+
+// Fichiers WhatsApp : un à la fois (jusqu'à 10 Mo en base64), file bornée à 5.
+const fileQueue = [];
+let fileDraining = false;
+async function drainFiles() {
+  if (fileDraining) return;
+  fileDraining = true;
   try {
-    for (let job; (job = audioQueue.shift()); ) {
+    for (let job; (job = fileQueue.shift()); ) {
       try {
         const buf = await downloadMediaMessage(job.m, 'buffer', {}, { logger, reuploadRequest: job.update });
-        if (!buf?.length || buf.length > AUDIO_MAX_BYTES) { console.error('audio : taille refusée'); continue; }
-        await call('/audio', 'POST', { ...job.entry, audio: buf.toString('base64') });
-      } catch (e) { console.error('audio :', e.message); }
+        if (!buf?.length || buf.length > FILE_MAX_BYTES) { console.error('fichier : taille refusée'); continue; }
+        await call('/file', 'POST', { ...job.entry, data: buf.toString('base64') });
+      } catch (e) { console.error('fichier :', e.message); }
     }
-  } finally { audioDraining = false; }
+  } finally { fileDraining = false; }
 }
 
 async function drainHistory() {
@@ -203,12 +225,18 @@ async function connect() {
         if (audioQueue.length >= 20) console.error('audio : file pleine, vocal ignoré');
         else { audioQueue.push({ m, entry: au, update: sock.updateMediaMessage }); drainAudio(); }
       }
+      let fe = null;
+      try { fe = fileEntry({ type, m, ownJid, sent, disabledChats }); } catch (e) { console.error('fichier :', e.message); }
+      if (fe) {
+        if (fileQueue.length >= 5) console.error('fichier : file pleine, fichier ignoré');
+        else { fileQueue.push({ m, entry: fe, update: sock.updateMediaMessage }); drainFiles(); }
+      }
       const r = classifyMessage({ type, m, ownJid, sent });
       if (r.action === 'buffer') pushContext(buffers, r.group, r.text);
       else if (r.action === 'inbox') {
-        const { id, group, from, text, self } = r.payload;
+        const { id, group, from, text, self, quoted } = r.payload;
         const isGroup = group.endsWith('@g.us'); // les conversations privées ne partent jamais vers le modèle : ni tampon ni contexte
-        try { await call('/inbox', 'POST', { id, group, from, text, ...(self === true ? { self: true } : {}), context: isGroup ? takeContext(buffers, group) : [] }); } catch (e) { console.error('inbox :', e.message); }
+        try { await call('/inbox', 'POST', { id, group, from, text, ...(self === true ? { self: true } : {}), context: [...(isGroup ? takeContext(buffers, group) : []), ...(quoted ? [`Message cité par la demande : ${quoted}`] : [])] }); } catch (e) { console.error('inbox :', e.message); }
         if (isGroup) pushContext(buffers, group, text);
       }
     }
@@ -226,8 +254,8 @@ async function resyncContacts() {
 // ---- Envoi : file du Worker, toutes les 5 s ----
 async function loop() {
   for (;;) {
-    await wait(5_000);
-    await refreshHistoryChats();
+    await wait(700); // relève de la file d'envoi : 0,7 s (5 s avant) pour répondre vite, surtout au propriétaire
+    if (Date.now() - historyCheckedAt > 10_000) { historyCheckedAt = Date.now(); refreshHistoryChats(); } // en arrière-plan : n'ajoute plus un aller-retour avant chaque relève
     if (loggedOut || state.status !== 'connected') continue;
     try {
       const { messages, resync } = await call('/claim', 'POST', {});
@@ -247,8 +275,19 @@ async function loop() {
   }
 }
 
-http.createServer((req, res) => {
+const mailBoxes = loadBoxes(process.env.MAIL_PASSWORDS);
+http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
+  const m = req.method === 'POST' && /^\/mail\/([a-z]+)$/.exec(req.url ?? '');
+  if (m) { // appelé par le Worker seulement (Bearer SECRET) ; corps JSON ≤ 100 Ko
+    if (!SECRET || req.headers.authorization !== `Bearer ${SECRET}`) { res.writeHead(401); return res.end(); }
+    let raw = '';
+    for await (const c of req) { raw += c; if (raw.length > 100_000) { res.writeHead(413); return res.end(); } }
+    let body; try { body = raw ? JSON.parse(raw) : {}; } catch { res.writeHead(400); return res.end(); }
+    const [status, out] = await handleMail(m[1], body, mailBoxes);
+    res.writeHead(status, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify(out));
+  }
   res.writeHead(404); res.end();
 }).listen(8080);
 

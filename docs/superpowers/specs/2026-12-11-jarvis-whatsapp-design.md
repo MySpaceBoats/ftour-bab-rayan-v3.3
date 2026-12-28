@@ -51,7 +51,7 @@ L'équipe du backoffice Ftour Bab Rayan travaille dans un groupe WhatsApp. Jarvi
 - **Outils de lecture** : chiffres agrégés du backoffice (réservations, dons, bénévoles, commandes, par édition), jamais de noms, e-mails ni téléphones. Lecture seule via D1.
 - **Outils projet** (écriture directe, faible risque) : créer ou modifier note, tâche, événement, rappel.
 - **Outils d'action backoffice** (écriture proposée) : liste fermée et typée, ajoutée au fur et à mesure (pas de SQL libre en écriture).
-- **Outils site** : passent par les outils GitHub existants (branche + PR). Niveau `admin` obligatoire, « OUI » obligatoire, aucune publication directe.
+- **Outils site** : passent par les outils GitHub existants (branche + PR), sur tous les dépôts des comptes de `GITHUB_OWNERS` (MySpaceBoats, reda-sebbani) via le paramètre `repo`. Niveau `admin` obligatoire, « OUI » obligatoire, aucune publication directe.
 - **Confirmation** : toute écriture sensible crée une ligne `jarvis_actions` (payload, auteur, expire en 10 min, `pending|done|cancelled|expired`). Jarvis la résume dans le groupe. Un « OUI » de l'auteur (ou d'un `admin`) l'exécute une seule fois. Jamais dit « c'est fait » avant.
 - **Limites** : 10 commandes par minute par expéditeur, 8 appels d'outils par commande, historique court.
 
@@ -86,3 +86,8 @@ L'équipe du backoffice Ftour Bab Rayan travaille dans un groupe WhatsApp. Jarvi
 
 ## Laissé au constructeur
 Noms exacts des routes et colonnes, découpage des composants admin, format du résumé de confirmation, liste initiale des actions backoffice de la phase 4 (à choisir avec l'équipe).
+
+## Phase 4 bis : Cloudflare et Resend (propriétaire seule)
+- Module `worker/jarvis-ext.ts`. Secrets Worker : `CLOUDFLARE_API_TOKEN` (jeton limité : Workers Scripts, Pages, Cache Purge en lecture/écriture), `CLOUDFLARE_ACCOUNT_ID`, `RESEND_API_KEY` (existe déjà).
+- Lecture (outils `cf_status`, `email_log`, comptés comme lecture de contenu tiers : plus d'écriture dans la même commande) : versions du Worker et déploiements du site ; derniers e-mails et statut de livraison.
+- Actions proposées puis confirmées par « oui » : `cf_purge_cache`, `cf_rollback {version_id}` (version récente seulement), `site_deploy` (workflow GitHub), `email_send {to, subject, text}` (un destinataire, expéditeur fixe, texte complet dans la proposition), `email_retry {email_id}` (même contenu, un seul destinataire).

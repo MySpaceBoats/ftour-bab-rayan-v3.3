@@ -2,7 +2,7 @@
 export const TAG = /(^|\s)(?:#mrjar|hey\s+jarvis)(?!\w)[,:]?/i; // identique à worker/wa-core.ts
 export const hasTag = (text) => TAG.test(text);
 
-const MAX_TEXTS = 10, MAX_CHARS = 500, MAX_GROUPS = 20;
+const MAX_TEXTS = 30, MAX_CHARS = 1500, MAX_GROUPS = 20;
 
 export function pushContext(buffers, group, text) {
   const buf = buffers.get(group) ?? [];
@@ -65,23 +65,27 @@ export function classifyMessage({ type, m, ownJid, sent }) {
   if (!isGroup && !peer) return { action: 'ignore' };
   const text = m.message?.conversation ?? m.message?.extendedTextMessage?.text;
   if (!text) return { action: 'ignore' };
+  // Message cité : sans lui, « #mrjar » en réponse à un message ne veut rien dire.
+  const q = m.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+  const cited = q?.conversation ?? q?.extendedTextMessage?.text;
+  const quoted = cited ? { quoted: String(cited).slice(0, MAX_CHARS - 100) } : {};
   if (m.key.fromMe) {
     if (!ownJid || sent.hasId(id) || sent.hasText(text)) return { action: 'ignore' };
     // Self-chat (conversation avec soi-même) : commande sans balise ; le Worker exige le tag, on le préfixe. `self` n'est posé que ici (jamais déduit du texte).
     if (!isGroup && peer === ownJid) {
       if (m.message?.extendedTextMessage?.contextInfo?.isForwarded === true) return { action: 'ignore' };
-      return { action: 'inbox', payload: { id, group, from: ownJid, text: hasTag(text) ? text : `#mrjar ${text}`, self: true } };
+      return { action: 'inbox', payload: { id, group, from: ownJid, text: hasTag(text) ? text : `#mrjar ${text}`, self: true, ...quoted } };
     }
     if (!hasTag(text)) return { action: 'ignore' };
-    return { action: 'inbox', payload: { id, group, from: ownJid, text } };
+    return { action: 'inbox', payload: { id, group, from: ownJid, text, ...quoted } };
   }
   if (!isGroup) { // conversation privée : jamais de tampon de contexte, jamais d'envoi sans tag
-    return hasTag(text) ? { action: 'inbox', payload: { id, group, from: peer, text } } : { action: 'ignore' };
+    return hasTag(text) ? { action: 'inbox', payload: { id, group, from: peer, text, ...quoted } } : { action: 'ignore' };
   }
   const alt = String(m.key.participantAlt ?? '');
   const from = alt.endsWith('@s.whatsapp.net') ? alt : m.key.participant ?? '';
   if (!hasTag(text)) return { action: 'buffer', group, text };
-  return { action: 'inbox', payload: { id, group, from, text } };
+  return { action: 'inbox', payload: { id, group, from, text, ...quoted } };
 }
 
 // Historique par défaut : entrée à envoyer au Worker sauf chat en opt-out (pré-filtre ; le Worker tranche). Jamais pour un envoi de Jarvis ni hors 'notify'.
@@ -129,7 +133,33 @@ export function audioEntry({ type, m, ownJid, sent, disabledChats }) {
     const alt = String(m.key.participantAlt ?? '');
     from = alt.endsWith('@s.whatsapp.net') ? alt : m.key.participant ?? '';
   } else from = peer;
-  return { id, chat, from, name: String(m.pushName ?? '').slice(0, 80), ts: toMillis(m.messageTimestamp) ?? Date.now(), fromMe: !!m.key.fromMe, seconds };
+  return { id, chat, from, name: String(m.pushName ?? '').slice(0, 80), ts: toMillis(m.messageTimestamp) ?? Date.now(), fromMe: !!m.key.fromMe, seconds, ...(a.contextInfo?.isForwarded === true ? { forwarded: true } : {}) };
+}
+
+// Fichiers (documents et images) : mêmes règles que audioEntry ; plafond 10 Mo. Le Worker décide du rangement (membre, légende en groupe).
+export const FILE_MAX_BYTES = 10_000_000;
+export function fileEntry({ type, m, ownJid, sent, disabledChats }) {
+  if (type !== 'notify') return null;
+  const msg = m?.message?.documentWithCaptionMessage?.message ?? m?.message;
+  const d = msg?.documentMessage, im = msg?.imageMessage, a = d ?? im;
+  const chat = m?.key?.remoteJid ?? '';
+  const id = m?.key?.id;
+  if (!a || !id || disabledChats.has(chat)) return null;
+  const isGroup = chat.endsWith('@g.us');
+  const peer = isGroup ? '' : peerOf(m);
+  if (!isGroup && !peer) return null;
+  if (a.fileLength != null && !(num(a.fileLength) <= FILE_MAX_BYTES)) return null;
+  let from;
+  if (m.key.fromMe) {
+    if (!ownJid || sent.hasId(id)) return null;
+    from = ownJid;
+  } else if (isGroup) {
+    const alt = String(m.key.participantAlt ?? '');
+    from = alt.endsWith('@s.whatsapp.net') ? alt : m.key.participant ?? '';
+  } else from = peer;
+  const mime = String(a.mimetype ?? 'application/octet-stream').slice(0, 100);
+  const filename = String(d?.fileName ?? `image-${id.slice(0, 8)}.${mime.split('/')[1]?.split(';')[0] || 'jpg'}`).slice(0, 100);
+  return { id, chat, from, name: String(m.pushName ?? '').slice(0, 80), ts: toMillis(m.messageTimestamp) ?? Date.now(), fromMe: !!m.key.fromMe, filename, mime, caption: String(a.caption ?? '').slice(0, 500) };
 }
 
 // messageTimestamp Baileys (secondes : number, string ou Long) -> ms ; null si absent/invalide.

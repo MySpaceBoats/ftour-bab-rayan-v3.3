@@ -37,11 +37,27 @@ async function login(email: string, now = T0) {
 
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
-  sqlite.exec("CREATE TABLE t_volunteers (id INTEGER PRIMARY KEY AUTOINCREMENT, first_name TEXT, last_name TEXT, email TEXT, status TEXT);");
+  sqlite.exec("CREATE TABLE t_volunteers (id INTEGER PRIMARY KEY AUTOINCREMENT, first_name TEXT, last_name TEXT, email TEXT, status TEXT, created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, edition INTEGER DEFAULT 12); INSERT INTO t_ramadan_days (date) VALUES ('2000-01-01'), ('2999-12-31');");
   const sql = readFileSync(new URL("./d1/hub.sql", import.meta.url), "utf8");
   sqlite.exec(sql);
   sqlite.exec(sql); // idempotent
   d = fakeD1(sqlite);
+});
+
+describe("fenêtre Ramadan", () => {
+  it("seules les inscriptions faites PENDANT un Ramadan (premier au dernier jour d'une édition) ouvrent l'espace", async () => {
+    sqlite.exec("DELETE FROM t_ramadan_days; INSERT INTO t_ramadan_days (date, edition) VALUES ('2026-02-18',12), ('2026-03-19',12);");
+    const add = (email: string, at: string, status = "confirmed") => sqlite.prepare("INSERT INTO t_volunteers (first_name,last_name,email,status,created_at) VALUES ('A','B',?,?,?)").run(email, status, at);
+    add("pendant@x.ma", "2026-03-01T10:00:00.000Z");
+    add("debut@x.ma", "2026-02-18T00:00:00.000Z");
+    add("fin@x.ma", "2026-03-19T23:59:00.000Z");
+    add("avant@x.ma", "2026-02-17T23:59:00.000Z");
+    add("apres@x.ma", "2026-03-20T00:00:00.000Z");
+    add("inscrit@x.ma", "2026-03-01T10:00:00.000Z", "registered");
+    const ok = async (e: string) => h.isEligible(d, e);
+    expect([await ok("pendant@x.ma"), await ok("DEBUT@x.ma"), await ok("fin@x.ma")]).toEqual([true, true, true]);
+    expect([await ok("avant@x.ma"), await ok("apres@x.ma"), await ok("inscrit@x.ma"), await ok("inconnu@x.ma")]).toEqual([false, false, false, false]);
+  });
 });
 
 describe("hub identity", () => {

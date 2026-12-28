@@ -70,7 +70,7 @@ const SCHEMA_DIR = new URL("./d1/", import.meta.url).pathname;
 
 beforeEach(() => {
   sqlite = new DatabaseSync(":memory:");
-  sqlite.exec("CREATE TABLE t_volunteers (id INTEGER PRIMARY KEY AUTOINCREMENT, first_name TEXT, last_name TEXT, email TEXT, status TEXT);");
+  sqlite.exec("CREATE TABLE t_volunteers (id INTEGER PRIMARY KEY AUTOINCREMENT, first_name TEXT, last_name TEXT, email TEXT, status TEXT, created_at TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))); CREATE TABLE t_ramadan_days (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT, edition INTEGER DEFAULT 12); INSERT INTO t_ramadan_days (date) VALUES ('2000-01-01'), ('2999-12-31');");
   sqlite.exec(readFileSync(`${SCHEMA_DIR}hub.sql`, "utf8"));
   sqlite.exec(readFileSync(`${SCHEMA_DIR}stay.sql`, "utf8"));
   env = { DB: fakeD1(sqlite), JWT_SECRET: "test-secret", MEDIA_BASE_URL: "https://m.test", GALLERY_MEDIA: undefined, PUBLIC_APP_URL: "https://site.test" };

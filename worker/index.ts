@@ -2,6 +2,8 @@
  * Cloudflare Worker for Ftour Bab Rayan API
  * Handles all /api/* requests using tRPC Fetch adapter
  */
+import { kbTick } from './repo-kb';
+import { exportVault } from './vault-export';
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { appRouter } from './routers';
 import { createWorkerContext } from './context';
@@ -20,6 +22,9 @@ export interface Env {
   SUPABASE_ANON_KEY: string;
   SUPABASE_SERVICE_ROLE_KEY: string;
   RESEND_API_KEY?: string;
+  /** Jarvis (jarvis-ext.ts) : état, cache et retour arrière du Worker, secrets Cloudflare (jeton limité au compte). */
+  CLOUDFLARE_API_TOKEN?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
   EMAIL_PROVIDER_KEY?: string;
   JWT_SECRET: string;
   VITE_APP_ID: string;
@@ -51,8 +56,11 @@ export interface Env {
   /** Public origin of this Worker for /media URLs (default: its workers.dev URL, see media-r2.ts). */
   MEDIA_BASE_URL?: string;
   GALLERY_MEDIA?: R2Like;
+  /** Espace de stockage de Jarvis (fichiers reçus sur WhatsApp, notes, exports). */
+  JARVIS_FILES?: R2Like;
   /** WhatsApp (Jarvis): bearer secret of the agent, AES key (base64) for the sealed session, daily send cap. */
   WA_AGENT_SECRET?: string;
+  MAIL_PASSWORDS?: string;
   WA_SESSION_KEY?: string;
   WA_DAILY_MAX?: string;
   /** WhatsApp container (Durable Object namespace) and public Worker origin the agent calls back. */
@@ -73,6 +81,7 @@ import { handlePmAdminRequest } from './pm-admin';
 import { purgeInbox } from './wa-store';
 import { sendDueReminders } from './pm-reminders';
 import { expireOld } from './jarvis-actions';
+import { recoverCommands, resumeJob, runScheduled } from './jarvis';
 import { keepWaAgentAlive } from './wa-container';
 export { HubChat } from './hub-chat';
 export { Sandbox } from '@cloudflare/sandbox';
@@ -180,6 +189,11 @@ export default {
         console.error('[cron] ai purge failed', e);
       }
       try {
+        if (env.DB) console.log('[cron] jarvis vault:', await exportVault(env, env.DB, Date.now()));
+      } catch (e) {
+        console.error('[cron] jarvis vault export failed', e);
+      }
+      try {
         if (env.DB) await purgeInbox(env.DB, Date.now());
       } catch (e) {
         console.error('[cron] wa inbox purge failed', e);
@@ -197,6 +211,26 @@ export default {
       }
     } catch (e) {
       console.error('[cron] jarvis expire failed', e);
+    }
+    try {
+      if (env.DB) await recoverCommands(env.DB, Date.now());
+    } catch (e) {
+      console.error('[cron] jarvis recover failed', e);
+    }
+    try {
+      if (env.DB) await runScheduled(env, env.DB, Date.now());
+    } catch (e) {
+      console.error('[cron] jarvis scheduled failed', e);
+    }
+    try {
+      if (env.DB) await resumeJob(env, env.DB, Date.now());
+    } catch (e) {
+      console.error('[cron] jarvis resume failed', e);
+    }
+    try {
+      if (env.DB) await kbTick(env, env.DB, Date.now());
+    } catch (e) {
+      console.error('[cron] repo kb failed', e);
     }
     try {
       await keepWaAgentAlive(env);

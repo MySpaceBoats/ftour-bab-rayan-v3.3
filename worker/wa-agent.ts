@@ -1,23 +1,27 @@
 import type { D1Like } from "./gallery-d1";
-import { hasTag, normalizePhone, openSession, parseConfirmation, phoneFromJid, sealSession, stripTag, typingMs } from "./wa-core";
+import { hasTag, neutralizeTag, normalizePhone, openSession, parseConfirmation, phoneFromJid, sealSession, stripTag, typingMs } from "./wa-core";
 import * as store from "./wa-store";
-import { answerCommand, rateLimitReply, type JarvisEnv } from "./jarvis";
+import { answerCommand, rateLimitReply, trackCommand, untrackCommand, type JarvisEnv } from "./jarvis";
 import type { Actor } from "./jarvis-tools";
 import type { GhEnv } from "./superassistant-tools";
 import { chatStatus, disableChat, enableChat, disabledChats, parseHistoryCommand, recordHistory } from "./wa-history";
 import { ACTIONS } from "./jarvis-registry";
-import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, base64Bytes, spokenTrigger, transcribe } from "./wa-audio";
+import { report } from "./jarvis-report";
+import { MAX_AUDIO_BYTES, MAX_AUDIO_SECONDS, SPOKEN, base64Bytes, spokenTrigger, transcribe } from "./wa-audio";
+import { MAX_FILE, cleanName, saveFile } from "./jarvis-files";
 import { takeResync, upsertContacts } from "./wa-contacts";
 import { cancelAction, claimForExecution, finishAction, pendingFor } from "./jarvis-actions";
 
 const dayMonth = (ms: number) => new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Casablanca", day: "2-digit", month: "2-digit" }).format(new Date(ms));
 
-export type WaEnv = { DB?: D1Like; WA_AGENT_SECRET?: string; WA_SESSION_KEY?: string; WA_DAILY_MAX?: string; AI?: { run(model: string, input: unknown): Promise<unknown> } } & JarvisEnv;
+export type WaEnv = { DB?: D1Like; WA_AGENT_SECRET?: string; WA_SESSION_KEY?: string; WA_DAILY_MAX?: string; AI?: { run(model: string, input: unknown): Promise<unknown> }; JARVIS_FILES?: unknown } & JarvisEnv;
 type Inbound = { id: string; group: string; from: string; text: string; context?: string[]; self?: boolean };
 export type AnswerFn = (a: { actor: Actor; text: string; context: string[]; chat: string }) => Promise<string>;
 type WaitUntil = (p: Promise<unknown>) => void;
 
 type ExecEnv = GhEnv & { DB: D1Like };
+export const ANSWER_DEADLINE_MS = 24_000;
+const SLOW = "Je mets trop de temps à répondre (modèle lent). Réessaie dans un instant, avec une demande plus courte ou plus précise.";
 const clip = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 200);
 
 /** Confirmation déterministe (sans modèle) : claim, exécution, puis seulement ensuite le message « Fait ». */
@@ -43,6 +47,7 @@ async function confirm(db: D1Like, actor: Actor, c: { verdict: "yes" | "no"; id?
     if (!r.ok) return say(r.reason === "expired" ? "Cette action a expiré, redemande-la." : r.reason === "forbidden" ? "Seul l'auteur ou un admin peut confirmer." : "Aucune action en attente.");
     const done = id;
     const fail = async (msg: string) => {
+        await report(env ?? {}, { kind: "action:" + (r.row?.kind ?? "?"), status: "failed", summary: clip(msg) }, now);
         try { await finishAction(db, done, false, clip(msg), now); } catch (e) { console.error("jarvis: finishAction(échec) a échoué", done, e); }
         return say("Échec : " + clip(msg));
     };
@@ -51,6 +56,7 @@ async function confirm(db: D1Like, actor: Actor, c: { verdict: "yes" | "no"; id?
     if (!env) return fail("exécution indisponible");
     try {
         const result = clip(await def.run(env, JSON.parse(r.row.payload)));
+        await report(env, { kind: "action:" + r.row.kind, summary: clip(r.row.summary) }, now);
         // Exécution réelle faite : une erreur de journalisation ne doit jamais devenir un faux échec.
         try { await finishAction(db, done, true, result, now); }
         catch (e) { console.error("jarvis: finishAction a échoué après exécution", done, e); return { text: `Fait : ${result} (journal non enregistré)`, executed: true }; }
@@ -64,11 +70,10 @@ const FAILURE = "Je n'ai pas pu traiter cette demande.";
 
 function boundContext(v: unknown): string[] {
     if (!Array.isArray(v)) return [];
-    return v.filter((x): x is string => typeof x === "string").slice(-10).map(x => x.slice(0, 500));
+    return v.filter((x): x is string => typeof x === "string").slice(-30).map(x => x.slice(0, 1500));
 }
 
-// Les textes générés par le modèle ne doivent jamais pouvoir servir de commande : le tag n'y survit pas (seuls les textes serveur le portent).
-export const neutralizeTag = (t: string) => t.replace(/#+mrjar/gi, "mrjar").replace(/hey\s+jarvis/gi, "hey-jarvis");
+export { neutralizeTag };
 const norm = (t: string) => t.replace(/\s+/g, " ").trim().toLowerCase();
 const ECHO_GAP = 15 * 60_000;
 
@@ -90,7 +95,7 @@ function normalizeGroups(list: unknown[]): { jid: string; name: string }[] {
 export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?: AnswerFn, waitUntil?: WaitUntil, env?: ExecEnv): Promise<"ignored" | "duplicate" | "refused" | "replied"> {
     const group = await store.getGroup(db);
     if (!hasTag(m.text)) return "ignored";
-    const configured = !!group && group.jid === m.group;
+    const configured = (!!group && group.jid === m.group) || (m.group.endsWith("@g.us") && await store.isActiveGroup(db, m.group));
     // Écho d'un envoi de Jarvis (même groupe, 15 dernières minutes) : jamais une commande, même tagué.
     const recentOut = await db.prepare("SELECT text FROM wa_outbox WHERE group_jid=? AND created_at > ? ORDER BY id DESC LIMIT 100")
         .bind(m.group, now - ECHO_GAP).all<{ text: string }>();
@@ -142,9 +147,19 @@ export async function handleInbound(db: D1Like, m: Inbound, now: number, answer?
                 await store.enqueue(db, m.group, text, now);
                 return;
             }
-            const reply = await (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context), chat: m.group });
+            // Cloudflare coupe une tâche de fond ~30 s après la réponse HTTP : sans garde-fou, un modèle lent => aucune réponse, même pas d'échec.
+            const t0 = Date.now();
+            await trackCommand(db, m.id, m.group, stripTag(m.text), now);
+            const reply = await Promise.race([
+                (answer ?? (a => answerCommand({}, db, a, now)))({ actor, text: m.text, context: boundContext(m.context), chat: m.group }),
+                new Promise<string>(r => setTimeout(() => r(SLOW), ANSWER_DEADLINE_MS)),
+            ]);
+            console.log(`jarvis: réponse en ${Date.now() - t0} ms${reply === SLOW ? " (délai dépassé)" : ""}`);
             if (reply) await store.enqueue(db, m.group, neutralizeTag(reply), now);
-        } catch {
+            await untrackCommand(db, m.id);
+        } catch (e) {
+            console.error("jarvis: échec du traitement", e instanceof Error ? `${e.name}: ${e.message}\n${e.stack?.split("\n").slice(1, 4).join("\n")}` : e);
+            await untrackCommand(db, m.id);
             try { await store.enqueue(db, m.group, FAILURE, now); } catch { /* never throw out of waitUntil */ }
         }
     })();
@@ -227,16 +242,38 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
             const name = member?.name ?? "~" + ((str(body.name) && body.name.trim() ? body.name.trim().slice(0, 80) : phone) || "inconnu");
             const ts = Number.isFinite(body.ts) ? body.ts : now;
             // Une commande d'historique parlée n'est jamais stockée (comme /history) mais reste exécutée.
-            const cmd = t.replace(/^\s*(?:hey\s+jarvis|mr\.?\s*jarvis|mister\s+jarvis|mr\.?\s*jar|jarvis)\b[\s,:]*/i, "");
+            const cmd = t.replace(new RegExp("^\\s*(?:" + SPOKEN.source + ")[\\s,:]*", "i"), "");
             const isCmd = parseHistoryCommand(cmd) !== null;
             const stored = !isCmd && await recordHistory(db, { id: body.id, chat: body.chat, phone, name, text: "🎤 " + t, ts }, now);
             // Non-membre : jamais transmis à handleInbound (il y enfilerait un refus).
-            const triggered = !!member && spokenTrigger(t);
+            // Admin en message privé : tout vocal est traité, sans mot déclencheur (groupes : mot déclencheur requis).
+            // Vocal transféré = paroles d'un tiers : enregistré, jamais exécuté.
+            const triggered = !!member && body.forwarded !== true && (spokenTrigger(t) || (member.level === "admin" && !body.chat.endsWith("@g.us")));
             if (triggered) {
                 const answer: AnswerFn = answerOverride ?? (a => answerCommand(env, db, a, now));
                 await handleInbound(db, { id: body.id, group: body.chat, from, text: "#mrjar " + (isCmd ? cmd : t), context: [] }, now, answer, waitUntil, { ...env, DB: db });
             }
             return json({ result: stored ? "stored" : "ignored", triggered });
+        }
+        if (route === "/file" && request.method === "POST") {
+            // Fichier reçu sur WhatsApp : rangé dans l'espace de stockage si l'expéditeur est membre (messages privés) ou si la légende réveille Jarvis (groupes).
+            if (![body.id, body.chat, body.data].every(str)) return json({ error: "Champs invalides" }, 400);
+            const ignored = () => json({ result: "ignored", stored: false });
+            if (!env.JARVIS_FILES || base64Bytes(body.data) > MAX_FILE) return ignored();
+            const caption = str(body.caption) ? body.caption.slice(0, 500) : "";
+            const linePhone = await store.getLinePhone(db);
+            const from = str(body.from) && body.from ? body.from : body.fromMe === true && linePhone ? linePhone + "@s.whatsapp.net" : "";
+            const phone = phoneFromJid(from);
+            const member = phone ? await store.memberByPhone(db, phone) : null;
+            if (!member || (body.chat.endsWith("@g.us") && !hasTag(caption) && !spokenTrigger(caption))) return ignored();
+            let saved;
+            try {
+                saved = await saveFile({ JARVIS_FILES: env.JARVIS_FILES }, db, { name: cleanName(body.filename), bytes: Uint8Array.from(atob(body.data), c => c.charCodeAt(0)), mime: str(body.mime) ? body.mime : undefined, owner: member.phone, chat: body.chat, source: "whatsapp", note: caption || undefined }, now);
+            } catch { return ignored(); }
+            const answer: AnswerFn = answerOverride ?? (a => answerCommand(env, db, a, now));
+            const instr = stripTag(caption).trim();
+            await handleInbound(db, { id: body.id, group: body.chat, from, text: `#mrjar J'ai envoyé le fichier « ${saved.name} » (n°${saved.id}, ${Math.ceil(saved.size / 1000)} Ko), rangé dans ton espace de stockage.${instr ? " Ma consigne : " + instr : " Accuse réception en une phrase."}`, context: [] }, now, answer, waitUntil, { ...env, DB: db });
+            return json({ result: "stored", stored: true, id: saved.id });
         }
         if (route === "/contacts" && request.method === "POST") {
             if (!Array.isArray(body.contacts)) return json({ error: "contacts requis" }, 400);
@@ -244,7 +281,7 @@ export async function handleWaAgentRequest(request: Request, env: WaEnv, cors: R
         }
         if (route === "/claim" && request.method === "POST") {
             const rows = await store.claimOutbox(db, now, 5, Number(env.WA_DAILY_MAX) || 0);
-            return json({ messages: rows.map(r => ({ id: r.id, group: r.group_jid, text: r.text, typingMs: typingMs(r.text) })), resync: await takeResync(db) });
+            return json({ messages: rows.map(r => ({ id: r.id, group: r.group_jid, text: r.text, typingMs: r.group_jid.endsWith("@g.us") ? typingMs(r.text) : 0 })), resync: await takeResync(db) });
         }
         if (route === "/sent" && request.method === "POST") {
             if (typeof body.id !== "number" || typeof body.ok !== "boolean") return json({ error: "Champs invalides" }, 400);

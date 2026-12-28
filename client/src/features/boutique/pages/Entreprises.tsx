@@ -14,7 +14,7 @@ const fr = {
   cta: "Voir les offres",
   heroTitle: "Offrez un Ramadan qui a du sens",
   hero: "Des coffrets pour vos équipes, clients et partenaires. Les bénéfices reviennent à l'association Bab Rayan, pour les actions en faveur des enfants.",
-  ask: "Demander un devis",
+  ask: "Commander maintenant",
   why: [
     ["Un cadeau solidaire", "Chaque commande finance les actions de Bab Rayan en faveur des enfants."],
     ["Trois coffrets", "Gourmand, Ramadan ou Solidaire : panachez selon vos destinataires."],
@@ -49,7 +49,7 @@ export const ENTREPRISES_TEXT: Record<string, typeof fr> = {
     cta: "See offers",
     heroTitle: "Give a Ramadan gift that matters",
     hero: "Gift boxes for your teams, clients and partners. Profits go to the Bab Rayan association, for its work with children.",
-    ask: "Request a quote",
+    ask: "Order now",
     why: [
       ["A solidarity gift", "Every order funds Bab Rayan's work with children."],
       ["Three boxes", "Gourmand, Ramadan or Solidaire: mix them to suit your recipients."],
@@ -81,7 +81,7 @@ export const ENTREPRISES_TEXT: Record<string, typeof fr> = {
     cta: "اطلعوا على العروض",
     heroTitle: "أهدوا رمضان له معنى",
     hero: "علب هدايا لفرقكم وزبنائكم وشركائكم. تعود الأرباح إلى جمعية باب ريان لفائدة الأطفال.",
-    ask: "اطلبوا عرض أثمان",
+    ask: "اطلبوا الآن",
     why: [
       ["هدية تضامنية", "كل طلب يمول أعمال باب ريان لفائدة الأطفال."],
       ["ثلاث علب", "اختاروا ونوعوا حسب المستفيدين."],
