@@ -5,6 +5,7 @@ import Footer from "@/components/Footer";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { FileText, Gift, Heart } from "lucide-react";
 import { useI18n } from "@/i18n";
 import { trpc } from "@/lib/trpc";
 
@@ -109,9 +110,9 @@ export const ENTREPRISES_TEXT: Record<string, typeof fr> = {
   },
 };
 
-const card = "bg-[#6B3643] rounded-lg border border-[#F2E9D3]/10";
+const card = "bg-[#6B3643] rounded-2xl border border-[#F2E9D3]/10";
 const field = "bg-transparent border-[#F2E9D3]/30 text-[#F2E9D3]";
-const heading = "text-2xl md:text-3xl font-bold text-[#F2E9D3] mb-8 text-center";
+const heading = "text-3xl md:text-4xl font-bold mb-10 text-center";
 const caveat = { fontFamily: "Caveat, cursive" };
 
 export default function Entreprises() {
@@ -129,6 +130,22 @@ export default function Entreprises() {
   useEffect(() => {
     document.title = `${text.title} | Ftour Bab Rayan`;
   }, [text.title]);
+
+  const setCount = (id: number, n: number) =>
+    setQty(prev => ({ ...prev, [id]: Math.min(10000, Math.max(0, Math.floor(n || 0))) }));
+
+  const stepper = (p: any) => (
+    <div className="flex items-center rounded-full border border-current/30" dir="ltr">
+      <button type="button" className="h-10 w-10 text-xl" aria-label={`${text.qty} ${p.name} -1`} onClick={() => setCount(p.id, (qty[p.id] ?? 0) - 1)}>−</button>
+      <input
+        type="number" min={0} max={10000} inputMode="numeric" aria-label={`${text.qty} ${p.name}`}
+        className="w-14 bg-transparent text-center font-bold [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none"
+        value={qty[p.id] ?? 0}
+        onChange={e => setCount(p.id, Number(e.target.value))}
+      />
+      <button type="button" className="h-10 w-10 text-xl" aria-label={`${text.qty} ${p.name} +1`} onClick={() => setCount(p.id, (qty[p.id] ?? 0) + 1)}>+</button>
+    </div>
+  );
 
   const chosen = offers.filter((p: any) => qty[p.id] > 0);
   const total = chosen.reduce((sum: number, p: any) => sum + Number(p.price) * qty[p.id], 0);
@@ -163,51 +180,85 @@ export default function Entreprises() {
     <div className="min-h-screen flex flex-col bg-[#864654]" dir={dir}>
       <Navbar />
       <main className="flex-1">
-        <section className="py-20 bg-[#6B3643] text-center">
-          <div className="container">
-            <Link href={`/${lang}/commerce-solidaire`} className="text-[#CDBB8A] underline">{text.back}</Link>
-            <p className="mt-6 text-sm font-medium text-[#CDBB8A]">{text.title}</p>
-            <h1 className="text-4xl md:text-6xl font-bold text-[#F2E9D3] my-4" style={caveat}>{text.heroTitle}</h1>
-            <p className="text-lg text-[#E6DCC3] max-w-2xl mx-auto">{text.hero}</p>
-            <Button asChild className="mt-8 bg-[#CDBB8A] text-[#6B3643] hover:bg-[#F2E9D3]">
-              <a href="#devis">{text.ask}</a>
-            </Button>
+        <section className="bg-gradient-to-br from-[#4F2631] via-[#6B3643] to-[#864654] py-16 md:py-24">
+          <div className={`container grid items-center gap-12 ${offers.some((p: any) => p.image) ? "lg:grid-cols-2" : "text-center"}`}>
+            <div>
+              <Link href={`/${lang}/commerce-solidaire`} className="text-sm text-[#CDBB8A] underline">{text.back}</Link>
+              <p className="mt-6 text-sm font-semibold uppercase tracking-widest text-[#CDBB8A]">{text.title}</p>
+              <h1 className="text-5xl md:text-7xl font-bold leading-tight text-[#F2E9D3] my-4" style={caveat}>{text.heroTitle}</h1>
+              <p className="text-lg text-[#E6DCC3] max-w-xl leading-relaxed mx-auto lg:mx-0">{text.hero}</p>
+              <Button asChild size="lg" className="mt-8 rounded-full px-8 bg-[#CDBB8A] text-[#4F2631] hover:bg-[#F2E9D3]">
+                <a href="#coffrets">{text.ask}</a>
+              </Button>
+            </div>
+            {offers.some((p: any) => p.image) && (
+              <div className="grid grid-cols-3 gap-3" aria-hidden="true">
+                {offers.filter((p: any) => p.image).slice(0, 3).map((p: any, i: number) => (
+                  <img key={p.id} src={p.image} alt="" className={`h-64 md:h-80 w-full rounded-2xl object-cover shadow-2xl ${i === 1 ? "translate-y-6" : ""}`} />
+                ))}
+              </div>
+            )}
           </div>
         </section>
 
-        <section className="container py-16 grid gap-6 md:grid-cols-3">
-          {text.why.map(([title, body]) => (
-            <div key={title} className={`${card} p-6`}>
-              <h2 className="text-lg font-bold text-[#F2E9D3] mb-2">{title}</h2>
-              <p className="text-sm text-[#E6DCC3]">{body}</p>
-            </div>
-          ))}
+        <section className="bg-[#4F2631] py-10">
+          <div className="container grid gap-8 md:grid-cols-3">
+            {text.why.map(([title, body], i) => {
+              const Icon = [Heart, Gift, FileText][i];
+              return (
+                <div key={title} className="flex gap-4">
+                  <Icon className="h-7 w-7 shrink-0 text-[#CDBB8A]" aria-hidden="true" />
+                  <div>
+                    <h2 className="font-bold text-[#F2E9D3]">{title}</h2>
+                    <p className="text-sm text-[#E6DCC3]">{body}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </section>
 
-        <section className="container pb-16">
-          <h2 className={heading} style={caveat}>{text.offers}</h2>
-          {!isLoading && offers.length === 0 && <p className="text-center text-[#E6DCC3]">{text.empty}</p>}
-          <div className="grid gap-8 md:grid-cols-3">
-            {offers.map((p: any) => (
-              <div key={p.id} className={`${card} overflow-hidden flex flex-col`}>
-                {p.image && <img src={p.image} alt={p.name} className="h-56 w-full object-cover" />}
-                <div className="p-6 space-y-3 flex-1 flex flex-col">
-                  <h3 className="text-lg font-bold text-[#F2E9D3]">{p.name}</h3>
-                  <p className="text-sm text-[#E6DCC3] flex-1">{p.description}</p>
-                  <p className="text-2xl font-bold text-[#F2E9D3]">{p.price} {text.unit}</p>
-                </div>
+        <section id="coffrets" className="bg-[#F7F1E3] py-20 text-[#4F2631] scroll-mt-16">
+          <div className="container">
+            <h2 className={heading} style={caveat}>{text.offers}</h2>
+            {!isLoading && offers.length === 0 && <p className="text-center">{text.empty}</p>}
+            <div className="grid gap-8 md:grid-cols-3">
+              {offers.map((p: any) => (
+                <article key={p.id} className={`group flex flex-col overflow-hidden rounded-2xl bg-white shadow-md transition hover:-translate-y-1 hover:shadow-xl ${qty[p.id] > 0 ? "ring-2 ring-[#864654]" : ""}`}>
+                  {p.image && (
+                    <div className="aspect-[4/3] overflow-hidden">
+                      <img src={p.image} alt={p.name} loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
+                    </div>
+                  )}
+                  <div className="p-6 flex-1 flex flex-col gap-3">
+                    <h3 className="text-xl font-bold">{p.name}</h3>
+                    <p className="text-sm text-[#6B5358] flex-1">{p.description}</p>
+                    <div className="flex items-center justify-between gap-3 border-t border-[#4F2631]/10 pt-4">
+                      <p className="text-2xl font-bold">{p.price} <span className="text-sm font-medium">{text.unit}</span></p>
+                      {stepper(p)}
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </div>
+            {total > 0 && (
+              <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
+                <p className="text-xl font-bold">{text.total} : {total} DH</p>
+                <Button asChild size="lg" className="rounded-full px-8 bg-[#864654] text-[#F2E9D3] hover:bg-[#6B3643]">
+                  <a href="#devis">{text.ask}</a>
+                </Button>
               </div>
-            ))}
+            )}
           </div>
         </section>
 
         <section className="py-16 bg-[#6B3643]">
           <div className="container">
-            <h2 className={heading} style={caveat}>{text.how}</h2>
-            <ol className="grid gap-6 md:grid-cols-3 text-center">
+            <h2 className={`${heading} text-[#F2E9D3]`} style={caveat}>{text.how}</h2>
+            <ol className="grid gap-8 md:grid-cols-3 text-center">
               {text.steps.map((step, i) => (
                 <li key={step} className="text-[#E6DCC3]">
-                  <span className="block text-3xl font-bold text-[#CDBB8A] mb-2">{i + 1}</span>
+                  <span className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-[#CDBB8A] text-2xl font-bold text-[#4F2631]">{i + 1}</span>
                   {step}
                 </li>
               ))}
@@ -215,22 +266,17 @@ export default function Entreprises() {
           </div>
         </section>
 
-        <section id="devis" className="container py-16 max-w-2xl scroll-mt-24">
-          <h2 className={heading} style={caveat}>{text.ask}</h2>
+        <section id="devis" className="container py-20 max-w-2xl scroll-mt-24">
+          <h2 className={`${heading} text-[#F2E9D3]`} style={caveat}>{text.ask}</h2>
           {lead.isSuccess ? (
             <p role="status" className={`${card} p-8 text-center text-[#F2E9D3]`}>{text.sent}</p>
           ) : (
             <form onSubmit={submit} className={`${card} p-6 md:p-8 space-y-4`}>
               {offers.map((p: any) => (
-                <label key={p.id} className="flex items-center justify-between gap-4 text-[#F2E9D3]">
+                <div key={p.id} className="flex items-center justify-between gap-4 text-[#F2E9D3]">
                   <span>{p.name}</span>
-                  <Input
-                    type="number" min={0} max={10000} step={1} inputMode="numeric"
-                    aria-label={`${text.qty} ${p.name}`} className={`${field} w-28`}
-                    value={qty[p.id] || ""}
-                    onChange={e => setQty(prev => ({ ...prev, [p.id]: Math.max(0, Math.floor(Number(e.target.value) || 0)) }))}
-                  />
-                </label>
+                  {stepper(p)}
+                </div>
               ))}
               {total > 0 && <p className="text-[#CDBB8A] font-bold">{text.total} : {total} DH</p>}
               <div className="grid gap-4 md:grid-cols-2">
