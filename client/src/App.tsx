@@ -23,6 +23,7 @@ import Evenement from "@/features/public/pages/Evenement";
 import Association from "@/features/public/pages/Association";
 import Contact from "@/features/public/pages/Contact";
 import DevenirPartenaire from "@/features/public/pages/DevenirPartenaire";
+import Entreprises from "@/features/boutique/pages/Entreprises";
 import FAQ from "@/features/public/pages/FAQ";
 import MentionsLegales from "@/features/public/pages/MentionsLegales";
 import RibDownload from "@/features/public/pages/RibDownload";
@@ -443,6 +444,7 @@ function LocalizedRoutes() {
 
       {/* Commerce Solidaire (hub boutique) */}
       <Route path="/:lang/commerce-solidaire" component={CommerceSolidaire} />
+      <Route path="/:lang/entreprises" component={Entreprises} />
 
       {/* Boutique Solidaire (hub) */}
       <Route path="/:lang/boutique" component={BoutiqueSolidaire} />
