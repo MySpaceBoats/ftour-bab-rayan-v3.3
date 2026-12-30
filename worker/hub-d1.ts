@@ -13,7 +13,7 @@ export class HubError extends Error {
 export const LOGIN_TTL_MS = 15 * 60 * 1000;
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const HOUR_MS = 60 * 60 * 1000;
-export const LIMITS = { postsPerHour: 10, commentsPerHour: 30, uploadsPerHour: 20, loginsPerHour: 3, post: 2000, comment: 500, media: 4, reason: 300, name: 40, bio: 300 };
+export const LIMITS = { postsPerHour: 10, commentsPerHour: 30, uploadsPerHour: 100, loginsPerHour: 3, post: 2000, comment: 500, media: 4, reason: 300, name: 40, bio: 300 };
 export const TEAM_EMAIL = "equipe@hub.ftourbabrayan.ma"; // never a volunteer email: cannot log in
 
 export interface MemberRow { id: number; email: string; display_name: string; avatar_key: string | null; bio: string; role: "member" | "moderator"; status: "active" | "suspended"; created_at: string }
