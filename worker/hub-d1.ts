@@ -34,11 +34,11 @@ export function memberView(m: MemberRow): MemberView {
 }
 
 /**
- * Accès à l'espace : bénévole confirmé ou présent, inscrit PENDANT un mois de Ramadan (created_at entre le premier et le dernier jour d'une édition
+ * Accès à l'espace : bénévole confirmé ou présent, inscrit PENDANT un mois de Ramadan, ou invité (table hub_guests) (created_at entre le premier et le dernier jour d'une édition
  * dans t_ramadan_days). `emailExpr` = l'expression SQL de l'email à tester (ex. "m.email" ou "?"). Source unique : session, login, notifications.
  */
 export const eligibleVolunteerSql = (emailExpr: string) =>
-  `EXISTS (SELECT 1 FROM t_volunteers v WHERE lower(v.email) = ${emailExpr} AND v.status IN ('confirmed','present') AND EXISTS (SELECT 1 FROM (SELECT MIN(substr(date,1,10)) AS s, MAX(substr(date,1,10)) AS e FROM t_ramadan_days GROUP BY edition) r WHERE substr(v.created_at,1,10) BETWEEN r.s AND r.e))`;
+  `${emailExpr} IN (SELECT lower(email) FROM hub_guests UNION ALL SELECT lower(v.email) FROM t_volunteers v WHERE v.status IN ('confirmed','present') AND EXISTS (SELECT 1 FROM (SELECT MIN(substr(date,1,10)) AS s, MAX(substr(date,1,10)) AS e FROM t_ramadan_days GROUP BY edition) r WHERE substr(v.created_at,1,10) BETWEEN r.s AND r.e))`;
 
 export async function isEligible(d: D1Like, email: string): Promise<boolean> {
   const r = await d.prepare(`SELECT ${eligibleVolunteerSql("?")} AS ok`).bind(normEmail(email)).first<{ ok: number }>();
