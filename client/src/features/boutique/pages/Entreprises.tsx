@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "wouter";
-import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import HomeGallerySlider from "@/features/public/components/HomeGallerySlider";
+import { mediaUrl } from "@/lib/media";
+import { COMMUNITY_URL } from "@/lib/subdomain-location";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -39,7 +41,11 @@ const fr = {
   needQty: "Indiquez une quantité pour au moins un coffret, ou décrivez votre besoin.",
   sent: "Merci, votre demande est enregistrée. Notre équipe vous recontactera.",
   error: "L'envoi a échoué. Écrivez-nous à contact@ftourbabrayan.ma.",
-  back: "Commerce Solidaire",
+  proofTitle: "Votre cadeau s'inscrit dans une action réelle",
+  teamTitle: "Une équipe engagée derrière chaque coffret",
+  teamBody: "Organisateurs et bénévoles de Ftour Bab Rayan font vivre l'opération.",
+  moreTitle: "Allez plus loin avec nous",
+  more: ["Associez votre entreprise à l'édition comme partenaire.", "Soutenez directement l'action par un don.", "Mobilisez vos collaborateurs comme bénévoles."],
 };
 
 export const ENTREPRISES_TEXT: Record<string, typeof fr> = {
@@ -74,7 +80,11 @@ export const ENTREPRISES_TEXT: Record<string, typeof fr> = {
     needQty: "Enter a quantity for at least one box, or describe what you need.",
     sent: "Thank you, your request is saved. Our team will get back to you.",
     error: "Sending failed. Email us at contact@ftourbabrayan.ma.",
-    back: "Solidarity shop",
+    proofTitle: "Your gift is part of real action",
+    teamTitle: "A committed team behind every box",
+    teamBody: "Ftour Bab Rayan's organisers and volunteers run the operation.",
+    moreTitle: "Go further with us",
+    more: ["Join the edition as a partner company.", "Support the work directly with a donation.", "Bring your staff in as volunteers."],
   },
   ar: {
     title: "الشركات والشركاء",
@@ -106,7 +116,11 @@ export const ENTREPRISES_TEXT: Record<string, typeof fr> = {
     needQty: "حددوا كمية لعلبة واحدة على الأقل أو صفوا حاجتكم.",
     sent: "شكراً، تم تسجيل طلبكم. سيتصل بكم فريقنا.",
     error: "تعذر الإرسال. راسلونا على contact@ftourbabrayan.ma.",
-    back: "التجارة التضامنية",
+    proofTitle: "هديتكم جزء من عمل ميداني حقيقي",
+    teamTitle: "فريق ملتزم وراء كل علبة",
+    teamBody: "منظمو ومتطوعو فطور باب ريان يسهرون على العملية.",
+    moreTitle: "اذهبوا أبعد معنا",
+    more: ["انضموا إلى الدورة كشركاء.", "ادعموا العمل مباشرة بتبرع.", "أشركوا موظفيكم كمتطوعين."],
   },
 };
 
@@ -116,7 +130,7 @@ const heading = "text-3xl md:text-4xl font-bold mb-10 text-center";
 const caveat = { fontFamily: "Caveat, cursive" };
 
 export default function Entreprises() {
-  const { t, dir, lang } = useI18n();
+  const { t, dir, lang, setLang, languages } = useI18n();
   const text = ENTREPRISES_TEXT[lang] ?? fr;
   // Offers = active pastry products in category "Coffret", managed from the admin catalogue.
   const { data, isLoading } = trpc.catalogProducts.listPublic.useQuery({ productType: "patisserie" });
@@ -178,15 +192,29 @@ export default function Entreprises() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#864654]" dir={dir}>
-      <Navbar />
+      {/* Landing page: no site menu, its entries are used as funnel arguments below. */}
+      <header className="sticky top-0 z-50 bg-[#6B3643] border-b border-[#F2E9D3]/20">
+        <div className="container flex h-16 items-center justify-between gap-3">
+          <Link href={`/${lang}`} className="text-lg font-bold text-[#F2E9D3]" style={caveat}>{t.home.heroTitle}</Link>
+          <div className="flex items-center gap-1">
+            {languages.map(l => (
+              <button key={l.code} type="button" aria-pressed={lang === l.code} onClick={() => setLang(l.code)} className={`rounded px-2 py-1 text-xs ${lang === l.code ? "bg-[#864654] text-[#F2E9D3]" : "text-[#CDBB8A]"}`}>
+                {l.nativeName}
+              </button>
+            ))}
+            <Button asChild size="sm" className="hidden sm:inline-flex ms-2 rounded-full bg-[#CDBB8A] text-[#4F2631] hover:bg-[#F2E9D3]">
+              <a href="#devis">{text.ask}</a>
+            </Button>
+          </div>
+        </div>
+      </header>
       <main className="flex-1">
         <section className="bg-gradient-to-br from-[#4F2631] via-[#6B3643] to-[#864654] py-16 md:py-24">
           <div className={`container grid items-center gap-12 ${offers.some((p: any) => p.image) ? "lg:grid-cols-2" : "text-center"}`}>
             <div>
-              <Link href={`/${lang}/commerce-solidaire`} className="text-sm text-[#CDBB8A] underline">{text.back}</Link>
-              <p className="mt-6 text-sm font-semibold uppercase tracking-widest text-[#CDBB8A]">{text.title}</p>
+              <p className="text-sm font-semibold uppercase tracking-widest text-[#CDBB8A]">{text.title}</p>
               <h1 className="text-5xl md:text-7xl font-bold leading-tight text-[#F2E9D3] my-4" style={caveat}>{text.heroTitle}</h1>
-              <p className="text-lg text-[#E6DCC3] max-w-xl leading-relaxed mx-auto lg:mx-0">{text.hero}</p>
+              <p className={`text-lg text-[#E6DCC3] max-w-xl leading-relaxed mx-auto ${offers.some((p: any) => p.image) ? "lg:mx-0" : ""}`}>{text.hero}</p>
               <Button asChild size="lg" className="mt-8 rounded-full px-8 bg-[#CDBB8A] text-[#4F2631] hover:bg-[#F2E9D3]">
                 <a href="#coffrets">{text.ask}</a>
               </Button>
@@ -215,6 +243,23 @@ export default function Entreprises() {
                 </div>
               );
             })}
+          </div>
+        </section>
+
+        <section className="py-16 md:py-20">
+          <div className="container grid items-center gap-10 md:grid-cols-2">
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-widest text-[#CDBB8A]">{t.nav.event}</p>
+              <h2 className="text-3xl md:text-4xl font-bold text-[#F2E9D3] my-4" style={caveat}>{text.proofTitle}</h2>
+              <p className="text-[#E6DCC3] leading-relaxed">{t.home.aboutDescription}</p>
+              <div className="mt-6 flex gap-6 text-sm text-[#CDBB8A] underline">
+                <Link href={`/${lang}/evenement`}>{t.nav.event}</Link>
+                <Link href={`/${lang}/galerie`}>{t.nav.gallery}</Link>
+              </div>
+            </div>
+            <div className="aspect-[4/3] overflow-hidden rounded-2xl">
+              <HomeGallerySlider fallback={<img src={mediaUrl("Images siteweb/WhatsApp Image 2026-02-16 at 10.17.55.jpeg")} alt="Ftour Bab Rayan" className="h-full w-full object-cover" />} />
+            </div>
           </div>
         </section>
 
@@ -266,6 +311,12 @@ export default function Entreprises() {
           </div>
         </section>
 
+        <section className="container pt-16 text-center">
+          <h2 className="text-2xl md:text-3xl font-bold text-[#F2E9D3]" style={caveat}>{text.teamTitle}</h2>
+          <p className="mt-2 text-[#E6DCC3]">{text.teamBody}</p>
+          <Link href={`/${lang}/equipe-ftour`} className="mt-3 inline-block text-sm text-[#CDBB8A] underline">{t.nav.team}</Link>
+        </section>
+
         <section id="devis" className="container py-20 max-w-2xl scroll-mt-24">
           <h2 className={`${heading} text-[#F2E9D3]`} style={caveat}>{text.ask}</h2>
           {lead.isSuccess ? (
@@ -302,6 +353,30 @@ export default function Entreprises() {
             {" · "}
             <a className="underline" href="tel:+212666690534" dir="ltr">{t.topMenu.phone}</a>
           </p>
+        </section>
+
+        <section className="bg-[#4F2631] py-16">
+          <div className="container">
+            <h2 className={`${heading} text-[#F2E9D3]`} style={caveat}>{text.moreTitle}</h2>
+            <div className="grid gap-6 md:grid-cols-3">
+              {[
+                ["devenir-partenaire", t.cta.partner],
+                ["dons", t.cta.donate],
+                ["benevole", t.cta.volunteer],
+              ].map(([path, label], i) => (
+                <div key={path} className={`${card} flex flex-col items-center gap-4 p-6 text-center`}>
+                  <p className="flex-1 text-[#E6DCC3]">{text.more[i]}</p>
+                  <Button asChild variant="outline" className="rounded-full border-[#CDBB8A] bg-transparent text-[#CDBB8A] hover:bg-[#CDBB8A] hover:text-[#4F2631]">
+                    <Link href={`/${lang}/${path}`}>{label}</Link>
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <div className="mt-8 flex justify-center gap-6 text-sm text-[#CDBB8A] underline">
+              <Link href={`/${lang}/commerce-solidaire`}>{t.nav.commerceSolidaire}</Link>
+              <a href={COMMUNITY_URL}>Community Space</a>
+            </div>
+          </div>
         </section>
       </main>
       <Footer />
