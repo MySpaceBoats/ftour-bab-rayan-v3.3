@@ -10,7 +10,7 @@ const MIN = 60 * 1000;
 
 async function withPassword(email = "a@x.ma", password = PW) {
   const s = await h.signIn(email);
-  const r = await h.call("PUT", "/hub/me/password", { token: s.session, body: { password } });
+  const r = await h.call("POST", "/hub/me/identity", { token: s.session, body: { first_name: "Amal", last_name: "B", phone: "+212600000000", password } });
   expect(r.status).toBe(200);
   return s;
 }
@@ -31,10 +31,16 @@ describe("password hashing", () => {
 });
 
 describe("set password + password login (D-01 tracer)", () => {
-  it("la connexion par mot de passe est fermée : même le bon mot de passe est refusé (403), seul le lien email ouvre l'espace", { timeout: 20_000 }, async () => {
+  it("première connexion : la fiche ouvre ensuite la connexion par mot de passe, une seule fois", { timeout: 20_000 }, async () => {
     const s = await h.signIn("a@x.ma");
     expect((await h.call("PUT", "/hub/me/password", { token: s.session, body: { password: PW } })).status).toBe(200);
-    expect((await loginPw("a@x.ma", PW)).status).toBe(403);
+    expect((await loginPw("a@x.ma", PW)).status).toBe(401); // no form yet: an older password is not accepted
+    const body = { first_name: "Amal", last_name: "B", phone: "+212600000000", password: PW };
+    expect((await h.call("POST", "/hub/me/identity", { body })).status).toBe(401);
+    expect((await h.call("POST", "/hub/me/identity", { token: s.session, body: { ...body, phone: "abc" } })).status).toBe(400);
+    expect((await h.call("POST", "/hub/me/identity", { token: s.session, body })).status).toBe(200);
+    expect((await h.call("POST", "/hub/me/identity", { token: s.session, body })).status).toBe(403);
+    expect((await loginPw("a@x.ma", PW)).status).toBe(200);
   });
 
   it("requires a session and a 8..128 chars password", async () => {

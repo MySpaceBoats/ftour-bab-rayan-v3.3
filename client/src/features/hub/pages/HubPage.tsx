@@ -9,7 +9,7 @@ import Composer from "../components/Composer";
 import PostCard from "../components/PostCard";
 import HubShell from "../components/HubShell";
 import Avatar from "../components/Avatar";
-import { ResetPasswordForm } from "../components/HubLoginForms";
+import { IdentityForm, PasswordTab, ResetPasswordForm } from "../components/HubLoginForms";
 import type { FeedScope } from "../api";
 import { useI18n } from "@/i18n";
 import { EmptyPanel, ErrorPanel, LoadingPanel } from "../components/StatePanel";
@@ -48,6 +48,9 @@ export default function HubPage() {
   const [loginError, setLoginError] = useState<string | null>(null); // expired or already-used link
   const [notice, setNotice] = useState<string | null>(null); // e.g. session expired mid-visit
   const [resetToken, setResetToken] = useState<string | null>(null);
+  const [withPassword, setWithPassword] = useState(false);
+  const [linkSent, setLinkSent] = useState(false);
+  const [complete, setComplete] = useState<boolean | null>(null); // first-connection form filled
   const [pinned, setPinned] = useState<hub.Post[]>([]);
   const [posts, setPosts] = useState<hub.Post[]>([]);
   const [next, setNext] = useState<number | null>(null);
@@ -99,7 +102,7 @@ export default function HubPage() {
   }, [scope]);
 
   useEffect(() => {
-    const onUnauthorized = () => { setMe(null); setNotice("Votre session a expiré. Entrez de nouveau votre email."); };
+    const onUnauthorized = () => { setMe(null); setNotice("Votre session a expiré. Connectez-vous de nouveau."); };
     window.addEventListener("hub:unauthorized", onUnauthorized);
     return () => window.removeEventListener("hub:unauthorized", onUnauthorized);
   }, []);
@@ -136,7 +139,13 @@ export default function HubPage() {
     })();
   }, []);
 
-  useEffect(() => { if (me) load(); }, [me, load]);
+  useEffect(() => { if (me && complete) load(); }, [me, complete, load]);
+
+  // ponytail: the form gate lives on this page only (every login lands here); add a server gate if deep links must be blocked too
+  useEffect(() => {
+    if (!me) { setComplete(null); return; }
+    hub.getIdentity().then(r => setComplete(r.complete)).catch(e => toast.error((e as Error).message));
+  }, [me?.id]);
 
   const sendLink = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,10 +154,9 @@ export default function HubPage() {
     setBusy(true);
     setLoginError(null);
     try {
-      const r = await hub.enter(value);
+      await hub.requestLogin(value);
       try { localStorage.setItem(EMAIL_KEY, value); } catch { /* storage unavailable */ }
-      hub.setHubToken(r.session);
-      setMe(r.member);
+      setLinkSent(true);
     } catch (err) {
       setLoginError((err as Error).message);
     } finally {
@@ -172,6 +180,14 @@ export default function HubPage() {
     return <div className="flex min-h-screen items-center justify-center bg-slate-100"><Loader2 className="animate-spin text-blue-700" /></div>;
   }
 
+  if (me && complete !== true) {
+    return (
+      <AuthFrame>
+        {complete === false ? <IdentityForm onDone={() => setComplete(true)} /> : <Loader2 className="mx-auto animate-spin text-blue-700" />}
+      </AuthFrame>
+    );
+  }
+
   if (me === null) {
     return (
       <AuthFrame>
@@ -183,7 +199,18 @@ export default function HubPage() {
           )}
 
           <div className="space-y-4">
-            {(
+            <div className="grid grid-cols-2 gap-2">
+              {[false, true].map(v => (
+                <button key={String(v)} type="button" aria-pressed={withPassword === v} onClick={() => setWithPassword(v)}
+                  className={`rounded-lg px-3 py-2 text-sm font-medium ${withPassword === v ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-700"}`}>
+                  {v ? "Mot de passe" : "Lien par email"}
+                </button>
+              ))}
+            </div>
+            {linkSent && !withPassword && <p role="status" className="rounded-lg bg-blue-50 p-4 text-sm text-blue-900">Si cette adresse est autorisée, un lien de connexion vient d'y être envoyé (valable 15 minutes).</p>}
+            {withPassword ? (
+              <PasswordTab initialEmail={email} onSession={r => { hub.setHubToken(r.session); setNotice(null); setLoginError(null); setMe(r.member); }} />
+            ) : (
               <form onSubmit={sendLink} className="space-y-5">
                 <div className="space-y-1.5">
                   <label htmlFor="hub-email" className="text-sm font-medium text-slate-700">Votre adresse email</label>
@@ -199,7 +226,7 @@ export default function HubPage() {
                   />
                 </div>
                 <Button type="submit" className="h-11 w-full bg-blue-700 hover:bg-blue-800" disabled={busy || !email.trim()}>
-                  {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : "Accéder à mon espace"}
+                  {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : "Recevoir mon lien de connexion"}
                 </Button>
               </form>
             )}
