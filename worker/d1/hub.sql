@@ -1,4 +1,7 @@
 -- Espace bénévole. Idempotent. Appliquer : wrangler d1 execute ftour-bab-rayan-prod-db --remote --file worker/d1/hub.sql
+-- Invités : accès sans fiche bénévole.
+CREATE TABLE IF NOT EXISTS hub_guests (email TEXT PRIMARY KEY);
+
 CREATE TABLE IF NOT EXISTS hub_members (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   email TEXT NOT NULL UNIQUE,
