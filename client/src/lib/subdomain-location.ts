@@ -18,7 +18,7 @@ const SPACE: Space | null = host.startsWith("communityspace.")
     : null;
 
 const LANGS = ["fr", "en", "ar", "amz"];
-const HUB_SEGMENTS = "messages|marketplace|hebergement|meetup|pro|amis|membre|profil";
+const HUB_SEGMENTS = "messages|marketplace|hebergement|meetup|pro|amis|membre|profil|salons|albums";
 const LANG_RE = new RegExp(`^/(${LANGS.join("|")})(/|$)`);
 const HUB_RE = new RegExp(`^/(${HUB_SEGMENTS})(/|$)`);
 const HUB_INTERNAL_RE = new RegExp(`^/(${LANGS.join("|")})/benevole/espace(?=/|$)`);
