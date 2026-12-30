@@ -14,6 +14,7 @@ import * as S from "./social-d1";
 import { handleStayRoute } from "./stay";
 import { handleMeetupRoute } from "./meetup";
 import { handleSalonRoute } from "./salon";
+import { handleAlbumsRoute } from "./albums";
 import { handlePro } from "./pro";
 import * as X from "./messenger-d1";
 import { handleAi, SUPPORT_EMAIL as AI_SUPPORT_EMAIL } from "./ai";
@@ -327,11 +328,12 @@ export async function handleHubRequest(request: Request, env: HubEnv, cors: Reco
     // ---- media / report ----------------------------------------------------
     if (match("POST", /^(?:volunteer\/)?media$/)) {
       const me = await who();
-      const ct = str((await readJson(request)).contentType);
+      const b = await readJson(request);
+      const ct = str(b.contentType);
       const ext = EXT[ct] ?? VIDEO_EXT[ct];
       if (!ext) throw new H.HubError("invalid", "Format non supporté (photos jpeg, png, webp, gif ; vidéos mp4, webm, mov)");
       await H.recordUpload(d, me.id, now());
-      const p = `${me.id}/${crypto.randomUUID()}.${ext}`;
+      const p = `${me.id}/${b.purpose === "album" ? "album-" : ""}${crypto.randomUUID()}.${ext}`;
       const r = await storage.createSignedUploadUrl(p);
       if (!r.data) throw new Error(r.error?.message ?? "signed upload failed");
       return json({ path: p, uploadUrl: r.data.signedUrl });
@@ -461,6 +463,18 @@ export async function handleHubRequest(request: Request, env: HubEnv, cors: Reco
     // ---- salons thématiques ------------------------------------------------
     if (path.startsWith("salon/")) {
       const r = await handleSalonRoute({ d, request, url, path: path.slice("salon/".length), now, json, member, admin, sign });
+      if (r) return r;
+    }
+
+    // ---- albums photo ------------------------------------------------------
+    if (path.startsWith("albums/")) {
+      // best effort: a file left behind in R2 is unreachable (no row, no signed URL)
+      const erase = async (paths: string[]) => {
+        if (!paths.length) return;
+        const r = await storage.remove(paths);
+        if (r.error) console.error("[hub] album files not erased", r.error.message);
+      };
+      const r = await handleAlbumsRoute({ d, request, url, path: path.slice("albums/".length), now, json, member, admin, sign, erase });
       if (r) return r;
     }
 

@@ -96,10 +96,13 @@ export const uploadMedia = (file: File): Promise<string> => upload(file, false);
 /** Same upload with the Supabase site session (volunteer "Mes photos" tab). */
 export const uploadSiteImage = (file: File): Promise<string> => upload(file, true);
 
-async function upload(file: File, site: boolean): Promise<string> {
+/** Album photos get their own file prefix server-side. */
+export const uploadAlbumImage = (file: File): Promise<string> => upload(file, false, "album");
+
+async function upload(file: File, site: boolean, purpose?: "album"): Promise<string> {
   const video = file.type.startsWith("video/");
   if (file.size > (video ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) throw new HubApiError(0, "too_large", video ? "Vidéo trop lourde (50 Mo max)." : "Image trop lourde (8 Mo max).");
-  const { path, uploadUrl } = await call<{ path: string; uploadUrl: string }>("POST", site ? "volunteer/media" : "media", { body: { contentType: file.type }, admin: site });
+  const { path, uploadUrl } = await call<{ path: string; uploadUrl: string }>("POST", site ? "volunteer/media" : "media", { body: { contentType: file.type, purpose }, admin: site });
   const res = await fetch(uploadUrl, { method: "PUT", headers: { "Content-Type": file.type }, body: file });
   if (!res.ok) throw new HubApiError(res.status, "upload", "Envoi du fichier impossible.");
   return path;

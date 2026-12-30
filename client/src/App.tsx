@@ -47,6 +47,8 @@ import MeetupFormPage from "@/features/hub/meetup/pages/MeetupFormPage";
 import MeetupMinePage from "@/features/hub/meetup/pages/MeetupMinePage";
 import SalonsPage from "@/features/hub/salon/pages/SalonsPage";
 import SalonPage from "@/features/hub/salon/pages/SalonPage";
+import AlbumsPage from "@/features/hub/albums/pages/AlbumsPage";
+import AlbumPage from "@/features/hub/albums/pages/AlbumPage";
 import ProFeedPage from "@/features/hub/pro/pages/ProFeedPage";
 import ProProfilePage from "@/features/hub/pro/pages/ProProfilePage";
 import ProMemberPage from "@/features/hub/pro/pages/ProMemberPage";
@@ -376,6 +378,8 @@ function LocalizedRoutes() {
       <Route path="/:lang/benevole/espace/meetup/:id/modifier" component={MeetupFormPage} />
       <Route path="/:lang/benevole/espace/meetup/:id" component={MeetupDetailPage} />
       <Route path="/:lang/benevole/espace/meetup" component={MeetupPage} />
+      <Route path="/:lang/benevole/espace/albums/:id" component={AlbumPage} />
+      <Route path="/:lang/benevole/espace/albums" component={AlbumsPage} />
       <Route path="/:lang/benevole/espace/salons/:id" component={SalonPage} />
       <Route path="/:lang/benevole/espace/salons" component={SalonsPage} />
       <Route path="/:lang/benevole/espace/pro/messages/:threadId">{() => <RedirectMessages from="/:lang/benevole/espace/pro/messages" source="pro" />}</Route>

@@ -235,10 +235,10 @@ describe("hub posts", () => {
     await expect(h.removeContent(d, a, "post", 9999)).rejects.toMatchObject({ code: "not_found" });
   });
 
-  it("recordUpload allows 20 per hour", async () => {
+  it("recordUpload allows 100 per hour", async () => {
     const a = await member("a@x.ma");
-    for (let i = 0; i < 20; i++) await h.recordUpload(d, a.id, T0 + i);
-    await expect(h.recordUpload(d, a.id, T0 + 30)).rejects.toMatchObject({ code: "rate_limited" });
+    for (let i = 0; i < 100; i++) await h.recordUpload(d, a.id, T0 + i);
+    await expect(h.recordUpload(d, a.id, T0 + 130)).rejects.toMatchObject({ code: "rate_limited" });
     await expect(h.recordUpload(d, a.id, T0 + 60 * 60 * 1000 + 100)).resolves.toBeUndefined();
   });
 

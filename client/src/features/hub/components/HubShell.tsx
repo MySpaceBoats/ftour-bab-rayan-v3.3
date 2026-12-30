@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { BedDouble, Briefcase, CalendarDays, Home, LogOut, Mail, MessagesSquare, Newspaper, Store, User, Users } from "lucide-react";
+import { BedDouble, Briefcase, CalendarDays, Home, Images, LogOut, Mail, MessagesSquare, Newspaper, Store, User, Users } from "lucide-react";
 import { useI18n } from "@/i18n";
 import {
   DropdownMenu,
@@ -30,6 +30,7 @@ export default function HubShell({ me, right, children }: { me: hub.Member; righ
   const meetup = `${base}/meetup`;
   const salons = `${base}/salons`;
   const pro = `${base}/pro`;
+  const albums = `${base}/albums`;
   // ?assistant=<conversation id> (bell notification link) opens the assistant on that conversation
   const [aiConv] = useState(() => Number(new URLSearchParams(window.location.search).get("assistant")) || null);
   const [aiOpen, setAiOpen] = useState(aiConv !== null);
@@ -75,6 +76,7 @@ export default function HubShell({ me, right, children }: { me: hub.Member; righ
   // "/pro" is also a prefix of "/profil": require a path boundary.
   const isPro = path === pro || path.startsWith(`${pro}/`);
   const isProfile = path.startsWith(profile);
+  const isAlbums = path === albums || path.startsWith(`${albums}/`);
   const isFriends = path === friends || path.startsWith(`${friends}/`);
 
   const navLinks = [
@@ -84,6 +86,7 @@ export default function HubShell({ me, right, children }: { me: hub.Member; righ
     { href: stay, label: "Hébergement", short: "Logement", icon: <BedDouble size={18} aria-hidden />, active: isStay, badge: 0, badgeLabel: "" },
     { href: meetup, label: "Meetup", short: "Meetup", icon: <CalendarDays size={18} aria-hidden />, active: isMeetup, badge: 0, badgeLabel: "" },
     { href: salons, label: "Salons", short: "Salons", icon: <MessagesSquare size={18} aria-hidden />, active: isSalon, badge: 0, badgeLabel: "" },
+    { href: albums, label: "Albums", short: "Albums", icon: <Images size={18} aria-hidden />, active: isAlbums, badge: 0, badgeLabel: "", desktopOnly: true },
     { href: messages, label: "Messages", short: "Messages", icon: <Mail size={18} aria-hidden />, active: isMessages, badge: unread, badgeLabel: "messages non lus" },
     { href: friends, label: "Amis", short: "Amis", icon: <Users size={18} aria-hidden />, active: isFriends, badge: friendReq, badgeLabel: "demandes d'ami", desktopOnly: true },
     { href: profile, label: "Mon profil", short: "Profil", icon: <User size={18} aria-hidden />, active: isProfile, badge: 0, badgeLabel: "" },
@@ -121,6 +124,9 @@ export default function HubShell({ me, right, children }: { me: hub.Member; righ
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
                 <Link href={profile} className="cursor-pointer">Mon profil</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link href={albums} className="cursor-pointer" aria-current={isAlbums ? "page" : undefined}>Albums photo</Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link href={friends} className="cursor-pointer" aria-current={isFriends ? "page" : undefined}>
