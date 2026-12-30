@@ -6,7 +6,6 @@ import { mediaUrl } from "@/lib/media";
 import { COMMUNITY_URL } from "@/lib/subdomain-location";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { FileText, Gift, Heart } from "lucide-react";
 import { useI18n } from "@/i18n";
 import { trpc } from "@/lib/trpc";
@@ -33,12 +32,15 @@ const fr = {
   email: "E-mail professionnel",
   phone: "Téléphone",
   date: "Date souhaitée",
-  message: "Précisions (personnalisation, livraison…)",
+  delivery: "Récupération des coffrets",
+  pickup: "Je récupère sur place",
+  ship: "Je me fais livrer",
+  address: "Adresse de livraison",
   qty: "Quantité",
   total: "Estimation indicative",
   send: "Envoyer ma demande",
   sending: "Envoi…",
-  needQty: "Indiquez une quantité pour au moins un coffret, ou décrivez votre besoin.",
+  needQty: "Indiquez une quantité pour au moins un coffret.",
   sent: "Merci, votre demande est enregistrée. Notre équipe vous recontactera.",
   error: "L'envoi a échoué. Écrivez-nous à contact@ftourbabrayan.ma.",
   proofTitle: "Votre cadeau s'inscrit dans une action réelle",
@@ -72,12 +74,15 @@ export const ENTREPRISES_TEXT: Record<string, typeof fr> = {
     email: "Work email",
     phone: "Phone",
     date: "Preferred date",
-    message: "Details (customisation, delivery…)",
+    delivery: "Getting your boxes",
+    pickup: "I will pick them up",
+    ship: "Deliver them to me",
+    address: "Delivery address",
     qty: "Quantity",
     total: "Indicative estimate",
     send: "Send my request",
     sending: "Sending…",
-    needQty: "Enter a quantity for at least one box, or describe what you need.",
+    needQty: "Enter a quantity for at least one box.",
     sent: "Thank you, your request is saved. Our team will get back to you.",
     error: "Sending failed. Email us at contact@ftourbabrayan.ma.",
     proofTitle: "Your gift is part of real action",
@@ -108,12 +113,15 @@ export const ENTREPRISES_TEXT: Record<string, typeof fr> = {
     email: "البريد الإلكتروني المهني",
     phone: "الهاتف",
     date: "التاريخ المطلوب",
-    message: "تفاصيل (تخصيص، توصيل…)",
+    delivery: "استلام العلب",
+    pickup: "أستلمها بنفسي",
+    ship: "أريد التوصيل",
+    address: "عنوان التوصيل",
     qty: "الكمية",
     total: "تقدير أولي",
     send: "أرسلوا الطلب",
     sending: "جار الإرسال…",
-    needQty: "حددوا كمية لعلبة واحدة على الأقل أو صفوا حاجتكم.",
+    needQty: "حددوا كمية لعلبة واحدة على الأقل.",
     sent: "شكراً، تم تسجيل طلبكم. سيتصل بكم فريقنا.",
     error: "تعذر الإرسال. راسلونا على contact@ftourbabrayan.ma.",
     proofTitle: "هديتكم جزء من عمل ميداني حقيقي",
@@ -137,8 +145,9 @@ export default function Entreprises() {
   const offers = (data ?? []).filter((p: any) => p.category?.trim().toLowerCase() === "coffret");
 
   const [qty, setQty] = useState<Record<number, number>>({});
-  const [form, setForm] = useState({ companyName: "", contactName: "", email: "", phone: "", date: "", message: "" });
+  const [form, setForm] = useState({ companyName: "", contactName: "", email: "", phone: "", date: "", address: "" });
   const [missing, setMissing] = useState(false);
+  const [ship, setShip] = useState(false);
   const lead = trpc.partnerLeads.create.useMutation();
 
   useEffect(() => {
@@ -166,9 +175,10 @@ export default function Entreprises() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (chosen.length === 0 && !form.message.trim()) return setMissing(true);
+    // No offer published yet: the request still goes through so the team can call back.
+    if (offers.length > 0 && chosen.length === 0) return setMissing(true);
     setMissing(false);
-    const { date, message, ...who } = form;
+    const { date, address, ...who } = form;
     lead.mutate({
       ...who,
       partnershipType: "coffrets-entreprises",
@@ -178,7 +188,7 @@ export default function Entreprises() {
         ...chosen.map((p: any) => `${p.name} : ${qty[p.id]} x ${p.price} DH`),
         total > 0 ? `Estimation : ${total} DH` : "",
         date ? `Date souhaitée : ${date}` : "",
-        message,
+        ship ? `Livraison : ${address.trim()}` : "Retrait sur place",
       ].filter(Boolean).join("\n"),
     });
   };
@@ -337,10 +347,16 @@ export default function Entreprises() {
                 {input("phone", text.phone, { type: "tel", autoComplete: "tel" })}
               </div>
               {input("date", text.date, { type: "date" })}
-              <label className="block text-sm text-[#E6DCC3] space-y-1">
-                <span>{text.message}</span>
-                <Textarea className={field} value={form.message} onChange={e => setForm(prev => ({ ...prev, message: e.target.value }))} />
-              </label>
+              <fieldset className="space-y-2 text-sm text-[#E6DCC3]">
+                <legend className="mb-2">{text.delivery}</legend>
+                {[false, true].map(value => (
+                  <label key={String(value)} className="flex items-center gap-2">
+                    <input type="radio" name="delivery" className="accent-[#CDBB8A]" checked={ship === value} onChange={() => setShip(value)} />
+                    {value ? text.ship : text.pickup}
+                  </label>
+                ))}
+              </fieldset>
+              {ship && input("address", text.address, { required: true, minLength: 5, autoComplete: "street-address" })}
               {missing && <p role="alert" className="text-[#F2E9D3]">{text.needQty}</p>}
               {lead.isError && <p role="alert" className="text-[#F2E9D3]">{text.error}</p>}
               <Button type="submit" disabled={lead.isPending} className="w-full bg-[#CDBB8A] text-[#6B3643] hover:bg-[#F2E9D3]">
