@@ -69,7 +69,7 @@ export default function MondeShop() {
     <div className="grid lg:grid-cols-[1fr_320px] gap-8">
       <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-6">
         {data.products.map((p) => (
-          <div key={p.id} className="bg-[#6B3643] rounded-lg overflow-hidden border border-[#F2E9D3]/10">
+          <div key={p.id} className="bg-[#8A2740] rounded-lg overflow-hidden border border-[#F2E9D3]/10">
             {p.image && <img src={p.image} alt={p.title} loading="lazy" className="w-full aspect-square object-cover" />}
             <div className="p-4 space-y-3">
               <h3 className="font-bold text-[#F2E9D3]">{p.title}</h3>
@@ -77,7 +77,7 @@ export default function MondeShop() {
               {p.variants.length > 1 && (
                 <select
                   aria-label={p.title}
-                  className="w-full rounded bg-[#864654] text-[#F2E9D3] p-2 text-sm"
+                  className="w-full rounded bg-[#AF324D] text-[#F2E9D3] p-2 text-sm"
                   value={pick[p.id] ?? p.variants[0].id}
                   onChange={(e) => setPick({ ...pick, [p.id]: Number(e.target.value) })}
                 >
@@ -94,7 +94,7 @@ export default function MondeShop() {
         ))}
       </div>
 
-      <aside className="bg-[#6B3643] rounded-lg p-4 h-fit space-y-3 border border-[#F2E9D3]/10 lg:sticky lg:top-24">
+      <aside className="bg-[#8A2740] rounded-lg p-4 h-fit space-y-3 border border-[#F2E9D3]/10 lg:sticky lg:top-24">
         <h3 className="font-bold text-[#F2E9D3]">{t.boutique.mondeCart}</h3>
         {cart.map((l) => {
           const { p, v } = find(l);
@@ -118,7 +118,7 @@ export default function MondeShop() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder={t.boutique.mondeEmail}
-              className="w-full rounded bg-[#864654] text-[#F2E9D3] placeholder:text-[#E6DCC3]/60 p-2 text-sm"
+              className="w-full rounded bg-[#AF324D] text-[#F2E9D3] placeholder:text-[#E6DCC3]/60 p-2 text-sm"
             />
             <Button disabled={paying} onClick={pay} className="w-full bg-[#d4a574] text-[#844653] hover:bg-[#c9955f]">
               {t.boutique.mondeCheckout}

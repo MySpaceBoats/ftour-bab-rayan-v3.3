@@ -495,7 +495,7 @@ export function Checkout() {
             <Button
               type="submit"
               disabled={isSubmitting}
-              className="flex-1 bg-[#844653] hover:bg-[#6B3643] text-white py-6 text-lg"
+              className="flex-1 bg-[#844653] hover:bg-[#8A2740] text-white py-6 text-lg"
             >
               {isSubmitting ? (
                 <>

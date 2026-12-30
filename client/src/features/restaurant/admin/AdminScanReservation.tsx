@@ -15,7 +15,7 @@ export default function AdminScanReservation() {
             variant="ghost"
             size="icon"
             onClick={() => setLocation('/admin/reservations')}
-            className="text-[#f5f5dc] hover:bg-[#6B3643]"
+            className="text-[#f5f5dc] hover:bg-[#8A2740]"
           >
             <ArrowLeft className="w-5 h-5" />
           </Button>

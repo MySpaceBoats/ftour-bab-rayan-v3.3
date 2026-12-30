@@ -232,7 +232,7 @@ export const ENTREPRISES_TEXT: Record<string, typeof fr> = {
   },
 };
 
-const card = "bg-[#6B3643] rounded-2xl border border-[#F2E9D3]/10";
+const card = "bg-[#8A2740] rounded-2xl border border-[#F2E9D3]/10";
 const field = "bg-transparent border-[#F2E9D3]/30 text-[#F2E9D3]";
 const heading = "text-3xl md:text-4xl font-bold mb-4 text-center";
 const solid = "rounded-full px-8 bg-[#CDBB8A] text-[#4F2631] hover:bg-[#F2E9D3]";
@@ -328,9 +328,9 @@ export default function Entreprises() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#864654]" dir={dir}>
+    <div className="min-h-screen flex flex-col bg-[#AF324D]" dir={dir}>
       {/* Landing page: no site menu, only anchors to the funnel steps. */}
-      <header className="sticky top-0 z-50 bg-[#6B3643] border-b border-[#F2E9D3]/20">
+      <header className="sticky top-0 z-50 bg-[#8A2740] border-b border-[#F2E9D3]/20">
         <div className="container flex h-16 items-center justify-between gap-3">
           <Link href={`/${lang}`} className="text-lg font-bold text-[#F2E9D3]" style={caveat}>{t.home.heroTitle}</Link>
           <nav className="hidden lg:flex gap-6 text-sm text-[#F2E9D3]">
@@ -345,9 +345,9 @@ export default function Entreprises() {
                   <Globe className="h-5 w-5" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align={dir === "rtl" ? "start" : "end"} className="bg-[#6B3643] border-[#F2E9D3]/20">
+              <DropdownMenuContent align={dir === "rtl" ? "start" : "end"} className="bg-[#8A2740] border-[#F2E9D3]/20">
                 {languages.map(l => (
-                  <DropdownMenuItem key={l.code} onClick={() => setLang(l.code)} className={`cursor-pointer text-[#F2E9D3] ${lang === l.code ? "bg-[#864654]" : ""}`}>
+                  <DropdownMenuItem key={l.code} onClick={() => setLang(l.code)} className={`cursor-pointer text-[#F2E9D3] ${lang === l.code ? "bg-[#AF324D]" : ""}`}>
                     {l.nativeName}
                   </DropdownMenuItem>
                 ))}
@@ -361,7 +361,7 @@ export default function Entreprises() {
       </header>
 
       <main className="flex-1">
-        <section className="relative overflow-hidden bg-gradient-to-br from-[#4F2631] via-[#6B3643] to-[#864654] py-20 md:py-28 text-center">
+        <section className="relative overflow-hidden bg-gradient-to-br from-[#4F2631] via-[#8A2740] to-[#AF324D] py-20 md:py-28 text-center">
           {hero && <img src={hero} alt="" className="absolute inset-0 h-full w-full object-cover" />}
           {hero && <div className="absolute inset-0 bg-[#4F2631]/75" />}
           <div className="container relative">
@@ -432,7 +432,7 @@ export default function Entreprises() {
             {!isLoading && offers.length === 0 && <p>{text.empty}</p>}
             <div className="grid gap-8 md:grid-cols-3 text-start">
               {offers.map((p: any) => (
-                <article key={p.id} className={`group flex flex-col overflow-hidden rounded-2xl bg-white shadow-md transition hover:-translate-y-1 hover:shadow-xl ${qty[p.id] > 0 ? "ring-2 ring-[#864654]" : ""}`}>
+                <article key={p.id} className={`group flex flex-col overflow-hidden rounded-2xl bg-white shadow-md transition hover:-translate-y-1 hover:shadow-xl ${qty[p.id] > 0 ? "ring-2 ring-[#AF324D]" : ""}`}>
                   {p.image && (
                     <div className="aspect-[4/3] overflow-hidden">
                       <img src={p.image} alt={p.name} loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
@@ -442,7 +442,7 @@ export default function Entreprises() {
                     <h3 className="text-xl font-bold">{p.name}</h3>
                     <p className="text-sm text-[#6B5358] flex-1">{p.description}</p>
                     <p className="text-2xl font-bold">{p.price} <span className="text-sm font-medium">{text.unit}</span></p>
-                    <Button asChild className="rounded-full bg-[#864654] text-[#F2E9D3] hover:bg-[#6B3643]">
+                    <Button asChild className="rounded-full bg-[#AF324D] text-[#F2E9D3] hover:bg-[#8A2740]">
                       <a href="#devis" onClick={() => { setCount(p.id, qty[p.id] || 1); track("select_item", { item_name: p.name }); }}>{text.choose}</a>
                     </Button>
                   </div>
@@ -450,11 +450,11 @@ export default function Entreprises() {
               ))}
             </div>
             <p className="mx-auto mt-10 mb-6 max-w-2xl italic">{text.bulk}</p>
-            {cta(text.customQuote, "#devis", "coffrets", "rounded-full px-8 bg-[#864654] text-[#F2E9D3] hover:bg-[#6B3643]")}
+            {cta(text.customQuote, "#devis", "coffrets", "rounded-full px-8 bg-[#AF324D] text-[#F2E9D3] hover:bg-[#8A2740]")}
           </div>
         </section>
 
-        <section id="commander" className="scroll-mt-16 py-16 bg-[#6B3643] text-center">
+        <section id="commander" className="scroll-mt-16 py-16 bg-[#8A2740] text-center">
           <div className="container">
             <h2 className={`${heading} text-[#F2E9D3]`} style={caveat}>{text.how}</h2>
             <ol className="my-10 grid gap-8 md:grid-cols-4">
@@ -539,7 +539,7 @@ export default function Entreprises() {
               </label>
               {missing && <p role="alert" className="text-[#F2E9D3]">{text.needQty}</p>}
               {lead.isError && <p role="alert" className="text-[#F2E9D3]">{text.error}</p>}
-              <Button type="submit" disabled={lead.isPending} className="w-full bg-[#CDBB8A] text-[#6B3643] hover:bg-[#F2E9D3]">
+              <Button type="submit" disabled={lead.isPending} className="w-full bg-[#CDBB8A] text-[#8A2740] hover:bg-[#F2E9D3]">
                 {lead.isPending ? text.sending : text.send}
               </Button>
               <p className="text-center text-xs text-[#E6DCC3]">{text.privacy}</p>

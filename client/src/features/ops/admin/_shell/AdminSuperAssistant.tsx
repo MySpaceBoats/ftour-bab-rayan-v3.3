@@ -80,7 +80,7 @@ export default function AdminSuperAssistant({ page }: { page: string }) {
         onClick={() => setOpen(o => !o)}
         aria-label="Superassistant"
         aria-expanded={open}
-        style={{ position: 'fixed', right: 20, bottom: 20, zIndex: 60, padding: '10px 16px', borderRadius: 999, border: 'none', background: '#864654', color: '#fff', fontWeight: 600, cursor: 'pointer', boxShadow: '0 4px 14px rgba(0,0,0,.25)' }}
+        style={{ position: 'fixed', right: 20, bottom: 20, zIndex: 60, padding: '10px 16px', borderRadius: 999, border: 'none', background: '#AF324D', color: '#fff', fontWeight: 600, cursor: 'pointer', boxShadow: '0 4px 14px rgba(0,0,0,.25)' }}
       >
         ✦ Superassistant
       </button>
@@ -102,7 +102,7 @@ export default function AdminSuperAssistant({ page }: { page: string }) {
           <div ref={logRef} role="log" aria-live="polite" style={{ flex: 1, overflowY: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 10, fontSize: 14 }}>
             {!chat.length && <p style={{ opacity: 0.7 }}>Je peux lire et modifier le code (branches, commits, PR), et avec l'autorisation merger et déployer. Je peux aussi interroger les données du site (ventes, dons, réservations) en lecture seule. Les réponses peuvent être fausses : vérifie les PR avant de merger.</p>}
             {chat.map((m, i) => (
-              <div key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '90%', whiteSpace: 'pre-wrap', padding: '8px 12px', borderRadius: 10, background: m.role === 'user' ? '#864654' : 'rgba(0,0,0,.06)', color: m.role === 'user' ? '#fff' : 'inherit' }}>
+              <div key={i} style={{ alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start', maxWidth: '90%', whiteSpace: 'pre-wrap', padding: '8px 12px', borderRadius: 10, background: m.role === 'user' ? '#AF324D' : 'rgba(0,0,0,.06)', color: m.role === 'user' ? '#fff' : 'inherit' }}>
                 {m.content || (busy && i === chat.length - 1 ? <Waiting /> : '…')}
               </div>
             ))}
@@ -119,7 +119,7 @@ export default function AdminSuperAssistant({ page }: { page: string }) {
               aria-label="Message"
               style={{ flex: 1, resize: 'none', padding: 8, borderRadius: 8, border: '1px solid rgba(0,0,0,.2)', font: 'inherit', background: 'transparent', color: 'inherit' }}
             />
-            <button type="submit" disabled={busy || !input.trim()} style={{ padding: '0 14px', borderRadius: 8, border: 'none', background: '#864654', color: '#fff', cursor: 'pointer', opacity: busy || !input.trim() ? 0.5 : 1 }}>
+            <button type="submit" disabled={busy || !input.trim()} style={{ padding: '0 14px', borderRadius: 8, border: 'none', background: '#AF324D', color: '#fff', cursor: 'pointer', opacity: busy || !input.trim() ? 0.5 : 1 }}>
               Envoyer
             </button>
           </form>

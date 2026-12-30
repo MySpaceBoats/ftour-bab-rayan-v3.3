@@ -87,7 +87,7 @@ export default function CheckinReservation() {
               </p>
               <Button
                 onClick={() => setLocation('/fr')}
-                className="bg-[#844653] hover:bg-[#6B3643] text-[#f5f5dc]"
+                className="bg-[#844653] hover:bg-[#8A2740] text-[#f5f5dc]"
               >
                 <Home className="w-4 h-4 mr-2" />
                 Retour à l'accueil

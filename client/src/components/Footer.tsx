@@ -8,7 +8,7 @@ export default function Footer() {
   const isRTL = lang === 'ar';
 
   return (
-    <footer className="bg-[#6B3643] text-[#F2E9D3]" dir={isRTL ? 'rtl' : 'ltr'}>
+    <footer className="bg-[#8A2740] text-[#F2E9D3]" dir={isRTL ? 'rtl' : 'ltr'}>
       <div className="container py-12">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
           {/* Brand */}
@@ -110,6 +110,11 @@ export default function Footer() {
               <li>
                 <Link href={`/${lang}/mentions-legales`} className="text-[#E6DCC3] hover:text-[#CDBB8A] transition-colors">
                   {t.footer.legal}
+                </Link>
+              </li>
+              <li>
+                <Link href={`/${lang}/reglement`} className="text-[#E6DCC3] hover:text-[#CDBB8A] transition-colors">
+                  Règlement
                 </Link>
               </li>
             </ul>

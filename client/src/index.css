@@ -66,8 +66,8 @@
      ============================================ */
   
   /* Fonds marque — « olive » est un nom legacy : ces tokens portent la couleur de base de la marque (mauve d1). */
-  --bg-olive: #864654;
-  --bg-olive-dark: #6B3643;
+  --bg-olive: #AF324D;
+  --bg-olive-dark: #8A2740;
   --bg-olive-soft: #A35063;
   
   /* Textes crème/ivoire */
@@ -82,23 +82,23 @@
      ============================================ */
   
   /* Background et foreground - Olive comme fond principal */
-  --background: #864654;
+  --background: #AF324D;
   --foreground: #F2E9D3;
   
   /* Primary - Crème sur olive */
   --primary: #F2E9D3;
-  --primary-foreground: #6B3643;
+  --primary-foreground: #8A2740;
   
   /* Secondary - Sable */
   --secondary: #CDBB8A;
-  --secondary-foreground: #6B3643;
+  --secondary-foreground: #8A2740;
   
   /* Cartes et surfaces */
-  --card: #6B3643;
+  --card: #8A2740;
   --card-foreground: #F2E9D3;
   
   /* Popover */
-  --popover: #6B3643;
+  --popover: #8A2740;
   --popover-foreground: #F2E9D3;
   
   /* Muted */
@@ -126,10 +126,10 @@
   --chart-5: #B56F80;
   
   /* Sidebar */
-  --sidebar: #6B3643;
+  --sidebar: #8A2740;
   --sidebar-foreground: #F2E9D3;
   --sidebar-primary: #F2E9D3;
-  --sidebar-primary-foreground: #6B3643;
+  --sidebar-primary-foreground: #8A2740;
   --sidebar-accent: #A35063;
   --sidebar-accent-foreground: #F2E9D3;
   --sidebar-border: rgba(242, 233, 211, 0.15);
@@ -139,31 +139,31 @@
 /* Mode clair pour les pages admin/formulaires */
 .light, [data-theme="light"] {
   --background: #F2E9D3;
-  --foreground: #6B3643;
+  --foreground: #8A2740;
   
   --card: #FFFFFF;
-  --card-foreground: #6B3643;
+  --card-foreground: #8A2740;
   
   --popover: #FFFFFF;
-  --popover-foreground: #6B3643;
+  --popover-foreground: #8A2740;
   
-  --primary: #864654;
+  --primary: #AF324D;
   --primary-foreground: #F2E9D3;
   
   --secondary: #E6DCC3;
-  --secondary-foreground: #6B3643;
+  --secondary-foreground: #8A2740;
   
   --muted: #E6DCC3;
   --muted-foreground: #A35063;
   
   --accent: #CDBB8A;
-  --accent-foreground: #6B3643;
+  --accent-foreground: #8A2740;
   
-  --border: rgba(107, 54, 67, 0.2);
-  --input: rgba(107, 54, 67, 0.1);
-  --ring: #864654;
+  --border: rgba(138, 39, 64, 0.2);
+  --input: rgba(138, 39, 64, 0.1);
+  --ring: #AF324D;
   
-  --sidebar: #6B3643;
+  --sidebar: #8A2740;
   --sidebar-foreground: #F2E9D3;
 }
 
@@ -179,7 +179,7 @@
   --ink-mute:     #8C8978;
   --line:         #E7E2D2;
   --line-soft:    #F0EBDB;
-  --olive:        #864654;
+  --olive:        #AF324D;
   --olive-deep:   #592C37;
   --olive-soft:   #EFEDE0;
   --sand:         #CDBB8A;

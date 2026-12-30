@@ -49,6 +49,7 @@ import SalonsPage from "@/features/hub/salon/pages/SalonsPage";
 import SalonPage from "@/features/hub/salon/pages/SalonPage";
 import AlbumsPage from "@/features/hub/albums/pages/AlbumsPage";
 import AlbumPage from "@/features/hub/albums/pages/AlbumPage";
+import Reglement from "@/features/public/pages/Reglement";
 import ProFeedPage from "@/features/hub/pro/pages/ProFeedPage";
 import ProProfilePage from "@/features/hub/pro/pages/ProProfilePage";
 import ProMemberPage from "@/features/hub/pro/pages/ProMemberPage";
@@ -401,6 +402,7 @@ function LocalizedRoutes() {
       <Route path="/:lang/devenir-partenaire" component={DevenirPartenaire} />
       <Route path="/:lang/faq" component={FAQ} />
       <Route path="/:lang/mentions-legales" component={MentionsLegales} />
+      <Route path="/:lang/reglement" component={Reglement} />
       <Route path="/:lang/RIB" component={RibDownload} />
       <Route path="/:lang/galerie" component={Galerie} />
       <Route path="/:lang/connexion" component={Login} />

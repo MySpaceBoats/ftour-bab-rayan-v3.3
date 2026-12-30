@@ -50,10 +50,10 @@ export default function HomeGallerySlider({ fallback }: { fallback: React.ReactN
       </div>
       {photos.length > 1 && (
         <>
-          <button type="button" onClick={prev} aria-label="Photo précédente" className="absolute left-2 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-[#6B3643]/70 text-[#F2E9D3] flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity">
+          <button type="button" onClick={prev} aria-label="Photo précédente" className="absolute left-2 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-[#8A2740]/70 text-[#F2E9D3] flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity">
             <ChevronLeft className="h-5 w-5" />
           </button>
-          <button type="button" onClick={next} aria-label="Photo suivante" className="absolute right-2 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-[#6B3643]/70 text-[#F2E9D3] flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity">
+          <button type="button" onClick={next} aria-label="Photo suivante" className="absolute right-2 top-1/2 -translate-y-1/2 h-10 w-10 rounded-full bg-[#8A2740]/70 text-[#F2E9D3] flex items-center justify-center opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity">
             <ChevronRight className="h-5 w-5" />
           </button>
         </>
