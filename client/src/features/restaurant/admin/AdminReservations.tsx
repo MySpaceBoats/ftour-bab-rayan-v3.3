@@ -141,7 +141,7 @@ export default function AdminReservations() {
             </Button>
             <Button
               onClick={handleExportCSV}
-              className="bg-[#844653] hover:bg-[#6B3643] text-[#f5f5dc]"
+              className="bg-[#844653] hover:bg-[#8A2740] text-[#f5f5dc]"
             >
               <Download className="w-4 h-4 mr-2" />
               Export CSV

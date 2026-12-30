@@ -315,7 +315,7 @@ export default function AdminReservationsCalendar() {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="flex items-center gap-3 bg-[#f5f5e8]/70 rounded-xl p-3 border border-[#d4d4aa]">
-                <div className="w-11 h-11 rounded-full bg-[#864654] flex items-center justify-center">
+                <div className="w-11 h-11 rounded-full bg-[#AF324D] flex items-center justify-center">
                   <UtensilsCrossed className="h-5 w-5 text-[#F2E9D3]" />
                 </div>
                 <div>

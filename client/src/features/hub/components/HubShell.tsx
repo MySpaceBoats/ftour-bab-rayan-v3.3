@@ -140,6 +140,9 @@ export default function HubShell({ me, right, children }: { me: hub.Member; righ
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setAiOpen(true)} className="cursor-pointer">Assistant IA</DropdownMenuItem>
               <DropdownMenuItem asChild>
+                <Link href={`/${lang}/reglement`} className="cursor-pointer">Règlement</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
                 <Link href={`/${lang}`} className="cursor-pointer">Retour au site</Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator />

@@ -136,7 +136,7 @@ export default function AdminRestaurants() {
                 setFormData(defaultFormData);
                 setShowDialog(true);
               }}
-              className="bg-[#844653] hover:bg-[#6B3643] text-[#f5f5dc]"
+              className="bg-[#844653] hover:bg-[#8A2740] text-[#f5f5dc]"
             >
               <Plus className="w-4 h-4 mr-2" />
               Ajouter un restaurant
@@ -216,7 +216,7 @@ export default function AdminRestaurants() {
                   setFormData(defaultFormData);
                   setShowDialog(true);
                 }}
-                className="mt-4 bg-[#844653] hover:bg-[#6B3643] text-[#f5f5dc]"
+                className="mt-4 bg-[#844653] hover:bg-[#8A2740] text-[#f5f5dc]"
               >
                 <Plus className="w-4 h-4 mr-2" />
                 Ajouter le premier restaurant
@@ -305,7 +305,7 @@ export default function AdminRestaurants() {
               <Button
                 onClick={handleSubmit}
                 disabled={createRestaurant.isPending || updateRestaurant.isPending}
-                className="bg-[#844653] hover:bg-[#6B3643] text-[#f5f5dc]"
+                className="bg-[#844653] hover:bg-[#8A2740] text-[#f5f5dc]"
               >
                 {(createRestaurant.isPending || updateRestaurant.isPending) ? (
                   <div className="animate-spin w-4 h-4 border-2 border-[#f5f5dc] border-t-transparent rounded-full mr-2" />

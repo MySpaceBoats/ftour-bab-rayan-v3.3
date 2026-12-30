@@ -193,8 +193,8 @@ export default function FeedbackPage() {
     return (
       <div className="min-h-screen flex flex-col">
         <Navbar />
-        <main className="flex-1 flex items-center justify-center py-20 bg-[#864654]">
-          <Card className="max-w-md w-full mx-4 bg-[#6B3643] border-[#F2E9D3]/20">
+        <main className="flex-1 flex items-center justify-center py-20 bg-[#AF324D]">
+          <Card className="max-w-md w-full mx-4 bg-[#8A2740] border-[#F2E9D3]/20">
             <CardContent className="p-8 text-center">
               <div className="w-16 h-16 bg-red-500/20 rounded-full flex items-center justify-center mx-auto mb-4">
                 <MessageSquare className="w-8 h-8 text-red-400" />
@@ -216,8 +216,8 @@ export default function FeedbackPage() {
     return (
       <div className="min-h-screen flex flex-col">
         <Navbar />
-        <main className="flex-1 flex items-center justify-center py-20 bg-gradient-to-b from-[#864654] to-[#592C37]">
-          <Card className="max-w-lg w-full mx-4 bg-[#6B3643] border-[#F2E9D3]/20">
+        <main className="flex-1 flex items-center justify-center py-20 bg-gradient-to-b from-[#AF324D] to-[#592C37]">
+          <Card className="max-w-lg w-full mx-4 bg-[#8A2740] border-[#F2E9D3]/20">
             <CardContent className="p-10 text-center">
               <div className="w-20 h-20 bg-green-500/20 rounded-full flex items-center justify-center mx-auto mb-6">
                 <CheckCircle className="w-10 h-10 text-green-400" />
@@ -252,7 +252,7 @@ export default function FeedbackPage() {
   return (
     <div className="min-h-screen flex flex-col">
       <Navbar />
-      <main className="flex-1 bg-gradient-to-b from-[#864654] to-[#592C37] py-12 px-4">
+      <main className="flex-1 bg-gradient-to-b from-[#AF324D] to-[#592C37] py-12 px-4">
         <div className="max-w-2xl mx-auto">
 
           {/* Header inspirant */}
@@ -276,7 +276,7 @@ export default function FeedbackPage() {
 
               {/* Questions du formulaire */}
               {questions.map((q, idx) => (
-                <Card key={q.id} className="bg-[#6B3643] border-[#F2E9D3]/20">
+                <Card key={q.id} className="bg-[#8A2740] border-[#F2E9D3]/20">
                   <CardContent className="p-6">
                     <Label className="text-[#F2E9D3] font-medium text-base block mb-4">
                       {idx + 1}. {q.question}
@@ -343,7 +343,7 @@ export default function FeedbackPage() {
               ))}
 
               {/* Anonymat */}
-              <Card className="bg-[#6B3643] border-[#F2E9D3]/20">
+              <Card className="bg-[#8A2740] border-[#F2E9D3]/20">
                 <CardContent className="p-6">
                   <div className="flex items-start gap-3 mb-4">
                     <Checkbox

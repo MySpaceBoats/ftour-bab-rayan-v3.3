@@ -108,7 +108,7 @@ export default function Navbar() {
           >
             <ShoppingCart className="h-4 w-4" />
             {cartCount > 0 && (
-              <span className="absolute -top-2 -right-2 bg-[#F2E9D3] text-[#6B3643] text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
+              <span className="absolute -top-2 -right-2 bg-[#F2E9D3] text-[#8A2740] text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center">
                 {cartCount}
               </span>
             )}
@@ -152,14 +152,14 @@ export default function Navbar() {
             </DropdownMenuTrigger>
             <DropdownMenuContent
               align={dir === "rtl" ? "start" : "end"}
-              className="bg-[#6B3643] border-[#F2E9D3]/20"
+              className="bg-[#8A2740] border-[#F2E9D3]/20"
             >
               {languages.map(language => (
                 <DropdownMenuItem
                   key={language.code}
                   onClick={() => setLang(language.code)}
-                  className={`text-[#F2E9D3] hover:bg-[#864654] cursor-pointer ${
-                    lang === language.code ? "bg-[#864654]" : ""
+                  className={`text-[#F2E9D3] hover:bg-[#AF324D] cursor-pointer ${
+                    lang === language.code ? "bg-[#AF324D]" : ""
                   }`}
                 >
                   {language.nativeName}
@@ -181,7 +181,7 @@ export default function Navbar() {
       </div>
 
       {/* Menu Principal (niveau 1) */}
-      <div className="bg-[#6B3643] border-b border-[#F2E9D3]/20">
+      <div className="bg-[#8A2740] border-b border-[#F2E9D3]/20">
         <div className="container flex h-16 items-center justify-between">
           {/* Logo */}
           <Link href={localizedHref("/")} className="flex items-center gap-3">
@@ -211,7 +211,7 @@ export default function Navbar() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="text-sm text-[#F2E9D3] hover:text-[#CDBB8A] hover:bg-[#864654]"
+                  className="text-sm text-[#F2E9D3] hover:text-[#CDBB8A] hover:bg-[#AF324D]"
                 >
                   {link.label}
                 </Button>
@@ -221,8 +221,8 @@ export default function Navbar() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  className={`text-sm text-[#F2E9D3] hover:text-[#CDBB8A] hover:bg-[#864654] ${
-                    location === link.href ? "bg-[#864654] text-[#CDBB8A]" : ""
+                  className={`text-sm text-[#F2E9D3] hover:text-[#CDBB8A] hover:bg-[#AF324D] ${
+                    location === link.href ? "bg-[#AF324D] text-[#CDBB8A]" : ""
                   }`}
                 >
                   {link.label}
@@ -238,7 +238,7 @@ export default function Navbar() {
                 variant="ghost"
                 size="sm"
                 onClick={handleLogout}
-                className="text-[#F2E9D3] hover:text-[#CDBB8A] hover:bg-[#864654]"
+                className="text-[#F2E9D3] hover:text-[#CDBB8A] hover:bg-[#AF324D]"
               >
                 <LogOut className="h-4 w-4 mr-2" />
                 {t.auth.logout}
@@ -250,7 +250,7 @@ export default function Navbar() {
                 size="sm"
                 variant="outline"
                 onClick={() => trackNavCtaClick("faire_un_don")}
-                className="border-[#F2E9D3] text-[#F2E9D3] bg-transparent hover:bg-[#F2E9D3] hover:text-[#6B3643] font-semibold"
+                className="border-[#F2E9D3] text-[#F2E9D3] bg-transparent hover:bg-[#F2E9D3] hover:text-[#8A2740] font-semibold"
               >
                 <Heart className="h-4 w-4 mr-2" />
                 {t.cta.donate}
@@ -264,7 +264,7 @@ export default function Navbar() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="text-[#F2E9D3] hover:bg-[#864654]"
+                className="text-[#F2E9D3] hover:bg-[#AF324D]"
               >
                 <Menu className="h-5 w-5" />
                 <span className="sr-only">Menu</span>
@@ -272,7 +272,7 @@ export default function Navbar() {
             </SheetTrigger>
             <SheetContent
               side={dir === "rtl" ? "left" : "right"}
-              className="w-[300px] sm:w-[350px] bg-[#6B3643] border-l border-[#F2E9D3]/20"
+              className="w-[300px] sm:w-[350px] bg-[#8A2740] border-l border-[#F2E9D3]/20"
             >
               <div className="flex flex-col gap-6 mt-6">
                 {/* Language Selector Mobile */}
@@ -285,7 +285,7 @@ export default function Navbar() {
                         onClick={() => setLang(language.code)}
                         className={`px-2 py-1 rounded text-sm ${
                           lang === language.code
-                            ? "bg-[#864654] text-[#F2E9D3]"
+                            ? "bg-[#AF324D] text-[#F2E9D3]"
                             : "text-[#CDBB8A] hover:text-[#F2E9D3]"
                         }`}
                       >
@@ -304,7 +304,7 @@ export default function Navbar() {
                         <a key={link.href} href={link.href}>
                           <Button
                             variant="ghost"
-                            className="w-full justify-start text-[#F2E9D3] hover:text-[#CDBB8A] hover:bg-[#864654]"
+                            className="w-full justify-start text-[#F2E9D3] hover:text-[#CDBB8A] hover:bg-[#AF324D]"
                           >
                             <Icon className="h-4 w-4 mr-3" />
                             {link.label}
@@ -319,9 +319,9 @@ export default function Navbar() {
                       >
                         <Button
                           variant="ghost"
-                          className={`w-full justify-start text-[#F2E9D3] hover:text-[#CDBB8A] hover:bg-[#864654] ${
+                          className={`w-full justify-start text-[#F2E9D3] hover:text-[#CDBB8A] hover:bg-[#AF324D] ${
                             location === link.href
-                              ? "bg-[#864654] text-[#CDBB8A]"
+                              ? "bg-[#AF324D] text-[#CDBB8A]"
                               : ""
                           }`}
                         >
@@ -343,7 +343,7 @@ export default function Navbar() {
                         <Link href="/admin" onClick={() => setIsOpen(false)}>
                           <Button
                             variant="outline"
-                            className="w-full border-[#F2E9D3] text-[#F2E9D3] bg-transparent hover:bg-[#F2E9D3] hover:text-[#6B3643]"
+                            className="w-full border-[#F2E9D3] text-[#F2E9D3] bg-transparent hover:bg-[#F2E9D3] hover:text-[#8A2740]"
                           >
                             <LayoutDashboard className="h-4 w-4 mr-2" />
                             {t.nav.administration}
@@ -352,7 +352,7 @@ export default function Navbar() {
                       )}
                       <Button
                         variant="ghost"
-                        className="w-full text-[#F2E9D3] hover:text-[#CDBB8A] hover:bg-[#864654]"
+                        className="w-full text-[#F2E9D3] hover:text-[#CDBB8A] hover:bg-[#AF324D]"
                         onClick={handleLogout}
                       >
                         <LogOut className="h-4 w-4 mr-2" />
@@ -369,7 +369,7 @@ export default function Navbar() {
                     <Button
                       variant="outline"
                       onClick={() => trackNavCtaClick("faire_un_don")}
-                      className="w-full border-[#F2E9D3] text-[#F2E9D3] bg-transparent hover:bg-[#F2E9D3] hover:text-[#6B3643] font-semibold"
+                      className="w-full border-[#F2E9D3] text-[#F2E9D3] bg-transparent hover:bg-[#F2E9D3] hover:text-[#8A2740] font-semibold"
                     >
                       <Heart className="h-4 w-4 mr-2" />
                       {t.cta.donate}
