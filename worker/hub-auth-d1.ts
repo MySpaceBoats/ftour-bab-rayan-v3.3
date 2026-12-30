@@ -219,3 +219,29 @@ export async function resetPassword(d: D1Like, raw: string, password: string, no
   const s = await createSession(d, member, nowMs);
   return { ...s, email: member.email };
 }
+
+// ---- first connection: identity, phone, password ----------------------------
+
+export async function identityComplete(d: D1Like, email: string): Promise<boolean> {
+  return !!(await d.prepare("SELECT 1 AS ok FROM hub_identity i JOIN hub_members m ON m.id = i.member_id WHERE m.email = ?").bind(email).first());
+}
+
+/** Once only: the session holder has just proven the mailbox by following the emailed link. */
+export async function saveIdentity(d: D1Like, member: MemberRow, input: Record<"first_name" | "last_name" | "phone" | "password", unknown>, keepSessionToken: string, nowMs: number): Promise<void> {
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const first = text(input.first_name), last = text(input.last_name), phone = text(input.phone);
+  if (!first || !last || first.length > 60 || last.length > 60) throw new HubError("invalid", "Prénom et nom obligatoires");
+  if (!/^\+?[0-9 ().-]{8,20}$/.test(phone)) throw new HubError("invalid", "Numéro de téléphone invalide");
+  const password = checkPassword(input.password);
+  if (await identityComplete(d, member.email)) throw new HubError("forbidden", "Fiche déjà remplie");
+  const at = new Date(nowMs).toISOString();
+  await d.prepare("INSERT INTO hub_credentials (member_id, password_hash, updated_at) VALUES (?,?,?) ON CONFLICT(member_id) DO UPDATE SET password_hash = excluded.password_hash, updated_at = excluded.updated_at")
+    .bind(member.id, await hashPassword(password), at).run();
+  await d.prepare("INSERT INTO hub_identity (member_id, first_name, last_name, phone, completed_at) VALUES (?,?,?,?,?)")
+    .bind(member.id, first, last, phone, at).run();
+  // replace only the automatic name (mailbox name), never one the member chose
+  if (member.display_name === member.email.split("@")[0].slice(0, 40)) {
+    await d.prepare("UPDATE hub_members SET display_name = ? WHERE id = ?").bind(`${first} ${last.charAt(0)}.`.slice(0, 40), member.id).run();
+  }
+  await revokeSessions(d, member.id, nowMs, keepSessionToken);
+}

@@ -129,3 +129,46 @@ export function ResetPasswordForm({ token, onSession, onCancel }: { token: strin
     </form>
   );
 }
+
+/** Mandatory form at first connection (reached through the emailed link). */
+export function IdentityForm({ onDone }: { onDone: () => void }) {
+  const [form, setForm] = useState({ first_name: "", last_name: "", phone: "", password: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await hub.saveIdentity(form);
+      onDone();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const field = (key: keyof typeof form, label: string, props: React.ComponentProps<"input">) => (
+    <div className="space-y-1.5">
+      <label htmlFor={`hub-${key}`} className="text-sm font-medium text-slate-700">{label}</label>
+      <Input id={`hub-${key}`} required {...props} className="h-11" value={form[key]} onChange={e => setForm(prev => ({ ...prev, [key]: e.target.value }))} />
+    </div>
+  );
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <p className="text-sm text-slate-700">Première connexion : complétez votre fiche pour entrer.</p>
+      {field("first_name", "Prénom", { maxLength: 60, autoComplete: "given-name" })}
+      {field("last_name", "Nom", { maxLength: 60, autoComplete: "family-name" })}
+      {field("phone", "Téléphone", { type: "tel", minLength: 8, maxLength: 20, autoComplete: "tel" })}
+      {field("password", "Mot de passe (8 caractères minimum)", { type: "password", minLength: 8, maxLength: 128, autoComplete: "new-password" })}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      <Button type="submit" className="h-11 w-full bg-blue-700 hover:bg-blue-800" disabled={busy}>
+        {busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : "Entrer dans mon espace"}
+      </Button>
+    </form>
+  );
+}

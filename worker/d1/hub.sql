@@ -2,6 +2,15 @@
 -- Invités : accès sans fiche bénévole.
 CREATE TABLE IF NOT EXISTS hub_guests (email TEXT PRIMARY KEY);
 
+-- Fiche remplie à la première connexion (après lien reçu par email). Son existence autorise la connexion par mot de passe.
+CREATE TABLE IF NOT EXISTS hub_identity (
+  member_id INTEGER PRIMARY KEY REFERENCES hub_members(id) ON DELETE CASCADE,
+  first_name TEXT NOT NULL,
+  last_name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  completed_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS hub_members (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   email TEXT NOT NULL UNIQUE,

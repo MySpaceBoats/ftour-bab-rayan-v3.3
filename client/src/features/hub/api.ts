@@ -48,7 +48,8 @@ export async function call<T>(method: string, path: string, opts: { body?: unkno
 }
 
 export const requestLogin = (email: string) => call<{ ok: true }>("POST", "login", { body: { email } });
-export const enter = (email: string) => call<{ session: string; member: Member }>("POST", "enter", { body: { email } });
+export const getIdentity = () => call<{ complete: boolean }>("GET", "me/identity");
+export const saveIdentity = (body: { first_name: string; last_name: string; phone: string; password: string }) => call<{ ok: true }>("POST", "me/identity", { body });
 export const verifyLogin = (token: string) => call<{ session: string; member: Member }>("POST", "verify", { body: { token } });
 export const loginWithPassword = (email: string, password: string) => call<{ session: string; member: Member }>("POST", "login/password", { body: { email, password } });
 export interface Security { has_password: boolean; recovery_email: string | null; recovery_pending: string | null }
