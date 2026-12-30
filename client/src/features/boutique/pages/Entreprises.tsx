@@ -6,7 +6,8 @@ import { mediaUrl } from "@/lib/media";
 import { COMMUNITY_URL } from "@/lib/subdomain-location";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { FileText, Gift, Heart } from "lucide-react";
+import { FileText, Gift, Globe, Heart } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useI18n } from "@/i18n";
 import { trpc } from "@/lib/trpc";
 
@@ -207,11 +208,20 @@ export default function Entreprises() {
         <div className="container flex h-16 items-center justify-between gap-3">
           <Link href={`/${lang}`} className="text-lg font-bold text-[#F2E9D3]" style={caveat}>{t.home.heroTitle}</Link>
           <div className="flex items-center gap-1">
-            {languages.map(l => (
-              <button key={l.code} type="button" aria-pressed={lang === l.code} onClick={() => setLang(l.code)} className={`rounded px-2 py-1 text-xs ${lang === l.code ? "bg-[#864654] text-[#F2E9D3]" : "text-[#CDBB8A]"}`}>
-                {l.nativeName}
-              </button>
-            ))}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button type="button" className="flex h-10 w-10 items-center justify-center rounded-full text-[#CDBB8A] hover:text-[#F2E9D3]" aria-label={t.topMenu.language} title={t.topMenu.language}>
+                  <Globe className="h-5 w-5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align={dir === "rtl" ? "start" : "end"} className="bg-[#6B3643] border-[#F2E9D3]/20">
+                {languages.map(l => (
+                  <DropdownMenuItem key={l.code} onClick={() => setLang(l.code)} className={`cursor-pointer text-[#F2E9D3] ${lang === l.code ? "bg-[#864654]" : ""}`}>
+                    {l.nativeName}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
             <Button asChild size="sm" className="hidden sm:inline-flex ms-2 rounded-full bg-[#CDBB8A] text-[#4F2631] hover:bg-[#F2E9D3]">
               <a href="#devis">{text.ask}</a>
             </Button>
