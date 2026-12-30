@@ -16,7 +16,6 @@ import {
   Menu,
   Heart,
   Users,
-  Handshake,
   ShoppingBag,
   Home,
   Info,
@@ -245,16 +244,6 @@ export default function Navbar() {
                 {t.auth.logout}
               </Button>
             )}
-            <Link href={localizedHref("/benevole")}>
-              <Button
-                size="sm"
-                onClick={() => trackNavCtaClick("devenir_benevole")}
-                className="bg-red-600 text-white hover:bg-red-700 border-2 border-red-600 font-semibold"
-              >
-                <Users className="h-4 w-4 mr-2" />
-                {t.cta.volunteer}
-              </Button>
-            </Link>
             {/* CTA Secondaire : Faire un don */}
             <Link href={localizedHref("/dons")}>
               <Button
@@ -265,18 +254,6 @@ export default function Navbar() {
               >
                 <Heart className="h-4 w-4 mr-2" />
                 {t.cta.donate}
-              </Button>
-            </Link>
-            <Link href={localizedHref("/devenir-partenaire")}>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => trackNavCtaClick("devenir_partenaire")}
-                className="border-[#CDBB8A] text-[#CDBB8A] bg-transparent hover:bg-[#CDBB8A] hover:text-[#6B3643] font-semibold"
-                aria-label={t.cta.partner}
-              >
-                <Handshake className="h-4 w-4 mr-2" />
-                {t.cta.partner}
               </Button>
             </Link>
           </div>
@@ -386,15 +363,6 @@ export default function Navbar() {
 
                   {/* CTA Buttons Mobile */}
                   <Link
-                    href={localizedHref("/benevole")}
-                    onClick={() => setIsOpen(false)}
-                  >
-                    <Button className="w-full bg-red-600 text-white hover:bg-red-700 border-2 border-red-600 font-semibold">
-                      <Users className="h-4 w-4 mr-2" />
-                      {t.cta.volunteer}
-                    </Button>
-                  </Link>
-                  <Link
                     href={localizedHref("/dons")}
                     onClick={() => setIsOpen(false)}
                   >
@@ -405,20 +373,6 @@ export default function Navbar() {
                     >
                       <Heart className="h-4 w-4 mr-2" />
                       {t.cta.donate}
-                    </Button>
-                  </Link>
-                  <Link
-                    href={localizedHref("/devenir-partenaire")}
-                    onClick={() => setIsOpen(false)}
-                  >
-                    <Button
-                      variant="outline"
-                      onClick={() => trackNavCtaClick("devenir_partenaire")}
-                      className="w-full border-[#CDBB8A] text-[#CDBB8A] bg-transparent hover:bg-[#CDBB8A] hover:text-[#6B3643] font-semibold"
-                      aria-label={t.cta.partner}
-                    >
-                      <Handshake className="h-4 w-4 mr-2" />
-                      {t.cta.partner}
                     </Button>
                   </Link>
                 </div>
